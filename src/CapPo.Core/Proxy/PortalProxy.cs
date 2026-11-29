@@ -30,6 +30,9 @@ public sealed class PortalProxy : IAsyncDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<Socket, byte> _connections = new();
+    // Failures already logged: the browser retries its own background hosts every few seconds.
+    private readonly ConcurrentDictionary<string, byte> _loggedFailures = new();
+    private const int MaxLoggedFailures = 200;
     private Task _acceptLoop = Task.CompletedTask;
 
     public PortalProxy(IHostResolver resolver, ILogger? log = null)
@@ -128,7 +131,11 @@ public sealed class PortalProxy : IAsyncDisposable
         }
         catch (ProxyException ex)
         {
-            _log.LogDebug("{Status} {Kind}: {Message}", ex.Status, ex.Kind, ex.Message);
+            // Info, not Debug, so a sign-in page that "can't be reached" says why in the log; each failure once.
+            if (_loggedFailures.Count < MaxLoggedFailures && _loggedFailures.TryAdd(ex.Message, 0))
+                _log.LogInformation("{Status} {Kind}: {Message}", ex.Status, ex.Kind, ex.Message);
+            else
+                _log.LogDebug("{Status} {Kind}: {Message}", ex.Status, ex.Kind, ex.Message);
             await TryWriteErrorAsync(client, ex).ConfigureAwait(false);
         }
         catch (FormatException ex)
