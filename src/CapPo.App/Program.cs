@@ -61,7 +61,26 @@ public static class Program
             }
         }
 
-        main.Activated += (_, e) => App.Dispatcher?.TryEnqueue(() => App.Controller?.OnRedirected(e));
+        main.Activated += (_, e) =>
+        {
+            // Read here, while the redirecting process waits, not later on the UI thread: in the packaged build Data
+            // can be a proxy into that process, which exits right after. Read once the UI thread got to it (busy
+            // opening a sign-in window), it threw "RPC server unavailable" inside a DispatcherQueue callback, which
+            // ends the app.
+            ExtendedActivationKind kind;
+            string? arguments;
+            try
+            {
+                kind = e.Kind;
+                arguments = (e.Data as Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs)?.Arguments;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Couldn't read a launch handed over");
+                return;
+            }
+            App.Dispatcher?.TryEnqueue(() => App.Controller?.OnRedirected(kind, arguments));
+        };
         Application.Start(_1 =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));

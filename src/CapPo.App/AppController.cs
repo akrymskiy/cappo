@@ -152,15 +152,22 @@ internal sealed class AppController
     }
 
     /// <summary>Another launch of CapPo was handed to this one.</summary>
-    public void OnRedirected(AppActivationArguments activation)
+    public void OnRedirected(ExtendedActivationKind kind, string? arguments)
     {
-        var arguments = (activation.Data as Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs)?.Arguments;
         var options = LaunchOptions.Parse(arguments);
-        Log.Info($"Launch handed over ({activation.Kind}): {arguments}");
-        if (options.Check)
-            CheckNow(reportResult: false);
-        else if (activation.Kind != ExtendedActivationKind.StartupTask && !options.Startup)
-            EnterTrayMode(showWindow: true);
+        Log.Info($"Launch handed over ({kind}): {arguments}");
+        // On the UI thread from a DispatcherQueue callback, where anything thrown ends the app.
+        try
+        {
+            if (options.Check)
+                CheckNow(reportResult: false);
+            else if (kind != ExtendedActivationKind.StartupTask && !options.Startup)
+                EnterTrayMode(showWindow: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Handling a launch handed over failed");
+        }
     }
 
     public void ShowMainWindow(bool about = false)
