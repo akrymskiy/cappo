@@ -48,14 +48,15 @@
 
             <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="How CapPo runs" />
             <Grid Style="{StaticResource CardStyle}">
-                <RadioButtons x:Name="ModeButtons" SelectionChanged="OnModeChanged">
-                    <RadioButton>
+                <!-- Names for screen readers: these controls hold panels, not plain text, so they have none of their own. -->
+                <RadioButtons x:Name="ModeButtons" AutomationProperties.Name="How CapPo runs" SelectionChanged="OnModeChanged">
+                    <RadioButton AutomationProperties.Name="Always running" AutomationProperties.HelpText="{Binding Text, ElementName=AlwaysRunningDescription}">
                         <StackPanel>
                             <TextBlock Text="Always running" />
-                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="Stays in the notification area and notices network changes at once." />
+                            <TextBlock x:Name="AlwaysRunningDescription" Style="{StaticResource SecondaryTextStyle}" Text="Stays in the notification area and notices network changes at once." />
                         </StackPanel>
                     </RadioButton>
-                    <RadioButton>
+                    <RadioButton AutomationProperties.Name="On demand" AutomationProperties.HelpText="{Binding Text, ElementName=OnDemandDescription}">
                         <StackPanel>
                             <TextBlock Text="On demand" />
                             <TextBlock x:Name="OnDemandDescription" Style="{StaticResource SecondaryTextStyle}" />
@@ -74,7 +75,13 @@
                     <TextBlock Text="Launch at login" />
                     <TextBlock x:Name="LaunchAtLoginDetail" Style="{StaticResource SecondaryTextStyle}" />
                 </StackPanel>
-                <ToggleSwitch x:Name="LaunchAtLoginSwitch" Grid.Column="1" MinWidth="0" Toggled="OnLaunchAtLoginToggled" />
+                <ToggleSwitch
+                    x:Name="LaunchAtLoginSwitch"
+                    Grid.Column="1"
+                    MinWidth="0"
+                    AutomationProperties.HelpText="{Binding Text, ElementName=LaunchAtLoginDetail}"
+                    AutomationProperties.Name="Launch at login"
+                    Toggled="OnLaunchAtLoginToggled" />
             </Grid>
 
             <Grid Style="{StaticResource CardStyle}" ColumnSpacing="16">
@@ -84,9 +91,15 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="Re-check interval" />
-                    <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="How often to check again while online, for portals that capture you again when a session runs out." />
+                    <TextBlock x:Name="RecheckDescription" Style="{StaticResource SecondaryTextStyle}" Text="How often to check again while online, for portals that capture you again when a session runs out." />
                 </StackPanel>
-                <ComboBox x:Name="RecheckBox" Grid.Column="1" VerticalAlignment="Center" SelectionChanged="OnRecheckChanged" />
+                <ComboBox
+                    x:Name="RecheckBox"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    AutomationProperties.HelpText="{Binding Text, ElementName=RecheckDescription}"
+                    AutomationProperties.Name="Re-check interval"
+                    SelectionChanged="OnRecheckChanged" />
             </Grid>
         </StackPanel>
     </ScrollViewer>
