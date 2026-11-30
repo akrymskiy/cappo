@@ -40,6 +40,13 @@ public sealed class PortalMonitor : IAsyncDisposable
     /// <summary>How often to check while a portal holds you, to notice the sign-in.</summary>
     public TimeSpan PortalPollInterval { get; set; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// A sign-in window is open: check every <see cref="PortalPollInterval"/> whatever a check says, until online. One
+    /// probe timing out on the portal's network (unreachable) would otherwise leave a sign-in unnoticed until the next
+    /// re-check, minutes later.
+    /// </summary>
+    public bool KeepPolling { get; set; }
+
     public DetectionResult? Last { get; private set; }
 
     /// <summary>After every check.</summary>
@@ -144,10 +151,14 @@ public sealed class PortalMonitor : IAsyncDisposable
         }
     }
 
-    private TimeSpan NextDelay() => Last?.State switch
+    private TimeSpan NextDelay() => NextDelay(Last?.State, DateTimeOffset.Now);
+
+    internal TimeSpan NextDelay(NetworkState? state, DateTimeOffset now) => state switch
     {
         NetworkState.Portal => PortalPollInterval,
-        NetworkState.NoNetwork or NetworkState.Unreachable when DateTimeOffset.Now < _settleUntil => SettlePoll,
+        NetworkState.Online => RecheckInterval,
+        _ when KeepPolling => PortalPollInterval,
+        NetworkState.NoNetwork or NetworkState.Unreachable when now < _settleUntil => SettlePoll,
         _ => RecheckInterval,
     };
 

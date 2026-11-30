@@ -204,9 +204,11 @@ internal sealed class AppController
         if (_portal is null)
         {
             _portal = new PortalWindow(_engine.Detector.Proxy.Port, last, _networkName.Identity, NetworkName);
+            _monitor.KeepPolling = true;
             _portal.Closed += (_, _) =>
             {
                 _portal = null;
+                _monitor.KeepPolling = false;
                 ExitIfDone();
             };
         }
