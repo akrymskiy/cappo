@@ -161,9 +161,7 @@ public sealed class PortalDetector : IAsyncDisposable
     {
         if (_apiUrl is null || await _apiUrl.ConfigureAwait(false) is not { } url)
             return null;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(ApiTimeout);
-        var state = await _probe.QueryApiAsync(url, timeout.Token).ConfigureAwait(false);
+        var state = await _probe.QueryApiAsync(url, ApiTimeout, cancellationToken).ConfigureAwait(false);
         _log.LogInformation("Captive Portal API {Url}: {State}", url, state?.ToString() ?? "no answer");
         return state;
     }

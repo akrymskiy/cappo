@@ -113,12 +113,13 @@ public sealed class PortalMonitor : IAsyncDisposable
                     IsChecking = false;
                     Publish(result);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested)
                 {
                     break;
                 }
                 catch (Exception ex)
                 {
+                    // A timeout that got out is a cancellation too, and must not end the checking for good.
                     _log.LogError(ex, "Check failed");
                 }
                 finally
@@ -136,7 +137,7 @@ public sealed class PortalMonitor : IAsyncDisposable
                 while (_wake.CurrentCount > 0)
                     await _wake.WaitAsync(_stop.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
                 break;
             }

@@ -43,11 +43,13 @@ public sealed class ConnectivityProbe : IDisposable
     private readonly HttpClient _http;
     // Without the proxy: Windows' own DNS and routes, so through a VPN when one carries the traffic.
     private readonly HttpClient _direct;
+    private readonly TimeSpan _timeout;
 
     /// <param name="url">Null: <see cref="ProbeUrl"/>.</param>
     /// <param name="addressUrl">Null: <see cref="AddressProbeUrl"/>.</param>
     public ConnectivityProbe(Uri proxy, TimeSpan timeout, Uri? url = null, Uri? addressUrl = null)
     {
+        _timeout = timeout;
         Url = url ?? ProbeUrl;
         AddressUrl = addressUrl ?? AddressProbeUrl;
         _http = NewClient(new WebProxy(proxy) { BypassProxyOnLocal = false }, timeout);
@@ -103,20 +105,23 @@ public sealed class ConnectivityProbe : IDisposable
     public Task<ProbeResult> ProbeDirectAsync(CancellationToken cancellationToken) =>
         FetchAsync(_direct, Url, ClassifyAsync, cancellationToken);
 
-    private static async Task<ProbeResult> FetchAsync(HttpClient http,
+    private async Task<ProbeResult> FetchAsync(HttpClient http,
         Uri url, Func<HttpResponseMessage, Uri, CancellationToken, Task<ProbeResult>> classify, CancellationToken cancellationToken)
     {
+        // HttpClient.Timeout ends at the headers; this covers the body too, which can stall when the network goes away.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_timeout);
         try
         {
-            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
                 .ConfigureAwait(false);
-            return await classify(response, url, cancellationToken).ConfigureAwait(false);
+            return await classify(response, url, timeout.Token).ConfigureAwait(false);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             return new(ProbeOutcome.Unreachable, null, ex.Message);
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return new(ProbeOutcome.Unreachable, null, "The probe timed out.");
         }
@@ -178,20 +183,24 @@ public sealed class ConnectivityProbe : IDisposable
     }
 
     /// <summary>Asks the network's Captive Portal API (from DHCP option 114) whether this device is held captive.</summary>
-    /// <returns>Null when the API can't be reached or answers nonsense.</returns>
-    public async Task<CaptivePortalApiState?> QueryApiAsync(Uri api, CancellationToken cancellationToken)
+    /// <returns>Null when the API can't be reached in <paramref name="timeout"/>, or answers nonsense.</returns>
+    public async Task<CaptivePortalApiState?> QueryApiAsync(Uri api, TimeSpan timeout, CancellationToken cancellationToken)
     {
+        // Its own timeout, told apart from the caller's cancellation: one that got out used to end CapPo's checking.
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, api);
             request.Headers.Accept.ParseAdd("application/captive+json");
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutSource.Token)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
-            return ParseApi(await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false));
+            return ParseApi(await ReadBodyAsync(response, timeoutSource.Token).ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return null;
         }
