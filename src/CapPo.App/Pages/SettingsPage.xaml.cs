@@ -28,6 +28,7 @@ public sealed partial class SettingsPage : Page
         ModeButtons.SelectedIndex = (int)settings.Mode;
         var recheck = Array.IndexOf(AppSettings.RecheckChoices, settings.RecheckMinutes);
         RecheckBox.SelectedIndex = recheck >= 0 ? recheck : Array.IndexOf(AppSettings.RecheckChoices, 20);
+        SavePasswordsSwitch.IsOn = settings.SavePasswords;
         Refresh();
         await RefreshLaunchAtLoginAsync();
         _loading = false;
@@ -122,6 +123,13 @@ public sealed partial class SettingsPage : Page
             return;
         await Controller.SetLaunchAtLoginAsync(LaunchAtLoginSwitch.IsOn);
         await RefreshLaunchAtLoginAsync();
+    }
+
+    private void OnSavePasswordsToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || SavePasswordsSwitch.IsOn == Controller.Settings.SavePasswords)
+            return;
+        Controller.SetSavePasswords(SavePasswordsSwitch.IsOn);
     }
 
     private async void OnRecheckChanged(object sender, SelectionChangedEventArgs e)

@@ -54,7 +54,12 @@ public static class Program
         if (options.Check)
         {
             first = Task.Run(() => CheckOnceAsync(engine)).GetAwaiter().GetResult();
-            if (first.State != NetworkState.Portal)
+            var network = NetworkIdentity.Of(first.Network, Engine.NetworkName(first));
+            SignInDismissal.Observe(network);
+            var dismissed = first.State == NetworkState.Portal && SignInDismissal.Applies(network);
+            if (dismissed)
+                Log.Info($"Not opening the sign-in window: closed by the user on this network at {SignInDismissal.Since:t}");
+            if (first.State != NetworkState.Portal || dismissed)
             {
                 Task.Run(() => engine.DisposeAsync().AsTask()).Wait();
                 return 0;

@@ -35,6 +35,10 @@ internal sealed class AppController
     // When the UI thread was last asked to run something it hasn't yet (Environment.TickCount64), or 0.
     private long _uiAskedAt;
     private bool _uiStallLogged;
+    // Windows' own DNS check while a sign-in window is open: when last made (Environment.TickCount64), what it found.
+    private long _lastDnsCheck;
+    private bool? _dnsThrough;
+    private int _dnsMisses;
 
     public AppController(Engine engine)
     {
@@ -197,16 +201,30 @@ internal sealed class AppController
         _main.Activate();
     }
 
-    public void ShowSignIn()
+    /// <param name="automatic">CapPo opens it by itself (a portal showed up), rather than the user from the tray or
+    /// Settings: not on a network where the user closed it.</param>
+    public void ShowSignIn(bool automatic = false)
     {
         if (Last is not { State: NetworkState.Portal } last || !License.IsUsable)
             return;
         if (_portal is null)
         {
-            _portal = new PortalWindow(_engine.Detector.Proxy.Port, last, _networkName.Identity, NetworkName);
-            _monitor.KeepPolling = true;
-            _portal.Closed += (_, _) =>
+            if (automatic && SignInDismissal.Applies(_networkName.Identity))
             {
+                Log.Info($"Not opening the sign-in window: closed by the user on this network at {SignInDismissal.Since:t}");
+                return;
+            }
+            if (!automatic)
+                SignInDismissal.Forget();
+            var window = new PortalWindow(_engine.Detector.Proxy.Port, last, _networkName.Identity, NetworkName);
+            _portal = window;
+            _monitor.KeepPolling = true;
+            (_lastDnsCheck, _dnsMisses, _dnsThrough) = (0, 0, null);
+            window.Activity += _monitor.NoteActivity;
+            window.Closed += (_, _) =>
+            {
+                if (window.ClosedByUser)
+                    SignInDismissal.Remember(window.NetworkIdentity);
                 _portal = null;
                 _monitor.KeepPolling = false;
                 ExitIfDone();
@@ -244,6 +262,15 @@ internal sealed class AppController
         await ApplyRunModeAsync();
     }
 
+    public void SetSavePasswords(bool on)
+    {
+        Settings.SavePasswords = on;
+        Settings.Save();
+        Log.Info(on ? "The sign-in window offers to save passwords" : "The sign-in window doesn't save passwords");
+        // An open window follows at once; saved ones are deleted when a window next starts.
+        _portal?.ApplyPasswordSetting(on);
+    }
+
     public async Task SetRecheckAsync(int minutes)
     {
         Settings.RecheckMinutes = minutes;
@@ -275,7 +302,7 @@ internal sealed class AppController
         Log.Info("Exiting");
         _tray?.Dispose();
         _tray = null;
-        _portal?.Close();
+        _portal?.CloseForExit();
         _main?.Close();
         await _monitor.DisposeAsync();
         await _engine.DisposeAsync();
@@ -340,6 +367,9 @@ internal sealed class AppController
             var name = Engine.NetworkName(result);
             _networkName = (result.Network?.Fingerprint, name, NetworkIdentity.Of(result.Network, name));
         }
+        SignInDismissal.Observe(_networkName.Identity);
+        if (result.State == NetworkState.Portal && _portal is not null)
+            CheckWindowsDns();
         // Wi-Fi turned off (or airplane mode): a choice, unlike a drop, so the window for that network goes. Checked
         // at every check while there's no network, since the radio may report off a moment after the drop.
         if (result.State == NetworkState.NoNetwork && _portal is { AdapterId: { } adapter } window && WifiRadio.IsOff(adapter))
@@ -366,7 +396,8 @@ internal sealed class AppController
             if (result.State == NetworkState.Portal)
             {
                 window.StartOver(result, identity, NetworkName);
-                ShowSignIn();
+                (_lastDnsCheck, _dnsMisses, _dnsThrough) = (0, 0, null);
+                ShowSignIn(automatic: true);
             }
             else
                 window.CloseFor($"Connected to {NetworkName} instead", "another network");
@@ -379,8 +410,8 @@ internal sealed class AppController
                 // Back after a drop: the page broke meanwhile, so load it again.
                 if (_portal is { LostNetwork: true } back)
                     back.StartOver(result, identity, NetworkName);
-                // Opens it once per capture: closed by the user, it stays closed until the state changes.
-                ShowSignIn();
+                // Opens it once per capture: closed by the user, it stays closed on this network (SignInDismissal).
+                ShowSignIn(automatic: true);
                 _portal?.Update(result);
                 break;
             case NetworkState.Online:
@@ -389,6 +420,40 @@ internal sealed class AppController
             default:
                 _portal?.Update(result);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// While held with a sign-in window open, about once a minute: does Windows' own DNS get answers here? Behind a plan
+    /// that lets only some apps through, that's what decides whether those apps work; the window's note says so.
+    /// </summary>
+    private async void CheckWindowsDns()
+    {
+        var now = Environment.TickCount64;
+        if (_lastDnsCheck != 0 && now - _lastDnsCheck < 60_000)
+            return;
+        _lastDnsCheck = now;
+        try
+        {
+            var (encrypted, answered) = await Task.Run(async () =>
+            {
+                var verdict = DnsEncryptionReader.Read().Verdict;
+                return (verdict is DnsVerdict.Strict or DnsVerdict.Fallback, await WindowsDnsCheck.GetsThroughAsync(TimeSpan.FromSeconds(5)));
+            });
+            // One lost answer on a fading signal (leaving the gate) isn't "blocked": that takes two in a row.
+            _dnsMisses = answered ? 0 : _dnsMisses + 1;
+            if (!answered && _dnsMisses < 2)
+                return;
+            var through = answered;
+            if (_dnsThrough != through)
+                Log.Info($"Windows' {(encrypted ? "encrypted " : "")}DNS {(through ? "gets" : "doesn't get")} answers on this network");
+            _dnsThrough = through;
+            _portal?.ShowDns(encrypted, through);
+        }
+        catch (Exception ex)
+        {
+            // On the UI thread in an async void: anything thrown would end the app.
+            Log.Error(ex, "Couldn't check Windows' DNS");
         }
     }
 

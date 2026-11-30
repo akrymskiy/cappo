@@ -37,6 +37,12 @@ public sealed class AppSettings
     /// </summary>
     public int RecheckMinutes { get; set; } = 20;
 
+    /// <summary>
+    /// The sign-in window offers to save what's typed on sign-in pages (airline and hotel accounts) and fills it in next
+    /// time. Off: it offers nothing, and deletes what it saved the next time it opens.
+    /// </summary>
+    public bool SavePasswords { get; set; } = true;
+
     /// <summary>GitHub build: CapPo has made its Start menu shortcut, so one missing now was deleted by the user.</summary>
     public bool StartMenuShortcutMade { get; set; }
 

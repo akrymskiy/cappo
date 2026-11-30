@@ -15,6 +15,8 @@ namespace CapPo.App;
 public sealed partial class PortalWindow : Window
 {
     private static readonly TimeSpan CloseDelay = TimeSpan.FromSeconds(1.5);
+    // Nothing happening in the window this long while still held: say a limited plan looks like this.
+    private static readonly TimeSpan LimitedHintAfter = TimeSpan.FromMinutes(3);
 
     private readonly int _proxyPort;
     private readonly WindowIcon _icon;
@@ -23,6 +25,8 @@ public sealed partial class PortalWindow : Window
     private bool _closingForGood;
     private string? _closeReason;
     private bool _clicked;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _limitedHint;
+    private string? _dnsNote;
 
     /// <param name="identity">Which network this window signs in to (<see cref="NetworkIdentity"/>).</param>
     internal PortalWindow(int proxyPort, DetectionResult result, NetworkIdentity? identity, string networkName)
@@ -38,14 +42,94 @@ public sealed partial class PortalWindow : Window
         SetTitleBar(AppTitleBar);
         _icon = new WindowIcon(this, AppTitleBar);
         Size(1000, 780);
+        _limitedHint = DispatcherQueue.CreateTimer();
+        _limitedHint.Interval = LimitedHintAfter;
+        _limitedHint.IsRepeating = false;
+        _limitedHint.Tick += (_, _) => ShowLimitedHint();
+        _limitedHint.Start();
         Update(result);
         Activated += OnActivated;
         Closed += (_, _) =>
         {
+            _limitedHint.Stop();
             Log.Info($"Sign-in window closed ({_closeReason ?? "by the user"})");
             Web.Close();
         };
         _ = StartAsync();
+    }
+
+    /// <summary>Something happened in the window (a page loaded, the user clicked it): CapPo checks often again.</summary>
+    internal event Action? Activity;
+
+    /// <summary>The user closed it (not CapPo, online or exiting): it stays closed on this network.</summary>
+    internal bool ClosedByUser => !_closingForGood;
+
+    private void OnActivity()
+    {
+        // The hint is for a window left alone; anything happening starts the wait over.
+        _limitedHint.Stop();
+        _limitedHint.Start();
+        Activity?.Invoke();
+    }
+
+    private void ShowLimitedHint()
+    {
+        if (_closingForGood)
+            return;
+        LimitedBar.Message = "Some plans, such as messaging only on a flight, let a few apps through but not web pages, "
+            + "so CapPo can't tell them from a sign-in page. If you're done here, close this window: CapPo won't open it "
+            + "again by itself on this network." + (_dnsNote is null ? "" : " " + _dnsNote);
+        if (!LimitedBar.IsOpen)
+        {
+            LimitedBar.IsOpen = true;
+            Log.Info("Sign-in window: still held after a while with nothing happening; said a limited plan looks like this");
+        }
+    }
+
+    /// <summary>What CapPo found about Windows' own DNS on this network, for the limited-plan note.</summary>
+    internal void ShowDns(bool encrypted, bool getsThrough)
+    {
+        var dns = encrypted ? "Windows' encrypted DNS" : "Windows' DNS (not encrypted)";
+        _dnsNote = getsThrough
+            ? $"{dns} gets through on this network, so apps the plan allows can look up names."
+            : $"{dns} doesn't get through on this network, so apps can't look up names, even ones the plan allows.";
+        if (LimitedBar.IsOpen)
+            ShowLimitedHint();
+    }
+
+    private void OnCloseWindow(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>
+    /// Settings' "Offer to save passwords": what's typed on sign-in pages (airline and hotel accounts) is saved in this
+    /// window's own browser data, in CapPo's folder, encrypted by Windows for the user; Edge's saved passwords aren't
+    /// reachable from here. Off: nothing is offered, and what was saved is deleted.
+    /// </summary>
+    internal async void ApplyPasswordSetting(bool on)
+    {
+        if (Web.CoreWebView2 is not { } core)
+            return;
+        core.Settings.IsPasswordAutosaveEnabled = on;
+        core.Settings.IsGeneralAutofillEnabled = on;
+        if (on)
+            return;
+        try
+        {
+            await core.Profile.ClearBrowsingDataAsync(
+                CoreWebView2BrowsingDataKinds.PasswordAutosave | CoreWebView2BrowsingDataKinds.GeneralAutofill);
+        }
+        catch (Exception ex)
+        {
+            // On the UI thread in an async void: anything thrown would end the app.
+            Log.Error(ex, "Couldn't delete the sign-in window's saved passwords");
+        }
+    }
+
+    /// <summary>CapPo is exiting: not the user closing it on this network.</summary>
+    internal void CloseForExit()
+    {
+        _closingForGood = true;
+        _closeReason ??= "CapPo exiting";
+        Close();
     }
 
     /// <summary>
@@ -124,6 +208,7 @@ public sealed partial class PortalWindow : Window
         if (e.WindowActivationState != WindowActivationState.PointerActivated)
             return;
         _clicked = true;
+        OnActivity();
         if (AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: true } presenter)
             presenter.IsAlwaysOnTop = false;
     }
@@ -225,8 +310,11 @@ public sealed partial class PortalWindow : Window
         AdapterId = result.Network?.AdapterId;
         _networkName = networkName;
         LostNetwork = false;
+        _dnsNote = null;
+        LimitedBar.IsOpen = false;
         Update(result);
         Navigate(result.SignInUrl ?? ConnectivityProbe.ProbeUrl);
+        OnActivity();
     }
 
     /// <summary>Says "You're online", then closes.</summary>
@@ -241,6 +329,7 @@ public sealed partial class PortalWindow : Window
             return;
         _closingForGood = true;
         _closeReason = reason;
+        LimitedBar.IsOpen = false;
         if (!success)
         {
             ConnectedIcon.Glyph = "";
@@ -274,7 +363,7 @@ public sealed partial class PortalWindow : Window
         }
 
         var core = Web.CoreWebView2;
-        core.Settings.IsPasswordAutosaveEnabled = false;
+        ApplyPasswordSetting(App.Controller?.Settings.SavePasswords ?? true);
         core.Settings.IsStatusBarEnabled = true;
 #if !DEBUG
         core.Settings.AreDevToolsEnabled = false;
@@ -286,7 +375,13 @@ public sealed partial class PortalWindow : Window
             core.Navigate(e.Uri);
         };
         core.SourceChanged += (_, _) => ShowAddress(core.Source);
-        core.HistoryChanged += (_, _) => BackButton.IsEnabled = core.CanGoBack;
+        core.HistoryChanged += (_, _) =>
+        {
+            BackButton.IsEnabled = core.CanGoBack;
+            // Pages that change without loading anew (single-page sign-ins) still say something happened.
+            OnActivity();
+        };
+        core.NavigationStarting += (_, _) => OnActivity();
         core.NavigationCompleted += (_, e) =>
         {
             var host = Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) ? uri.Host : "?";

@@ -50,6 +50,19 @@
 
         <InfoBar x:Name="ErrorBar" Grid.Row="2" VerticalAlignment="Top" Margin="12" IsClosable="False" Severity="Error" />
 
+        <!-- After a while with nothing happening: a plan that lets only some apps through looks like a sign-in page. -->
+        <InfoBar
+            x:Name="LimitedBar"
+            Grid.Row="2"
+            Margin="12"
+            VerticalAlignment="Top"
+            Severity="Informational"
+            Title="Signed in to a limited plan?">
+            <InfoBar.ActionButton>
+                <Button Click="OnCloseWindow" Content="Close window" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
         <Grid x:Name="ConnectedPanel" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
                 <FontIcon x:Name="ConnectedIcon" FontSize="48" Foreground="{ThemeResource SystemFillColorSuccessBrush}" Glyph="&#xE930;" />

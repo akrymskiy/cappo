@@ -94,7 +94,10 @@ public sealed partial class NetworkCheckTask : IBackgroundTask
         await using var engine = Engine.Create(LaunchOptions.Parse([]));
         var result = await engine.Detector.CheckAsync(cancellationToken);
         Log.Info($"Background check ({trigger}): {result.State}");
-        if (result.State == NetworkState.Portal)
+        var network = NetworkIdentity.Of(result.Network, Engine.NetworkName(result));
+        SignInDismissal.Observe(network);
+        // Closed by the user on this network (a plan that lets only messaging through, say): no window again.
+        if (result.State == NetworkState.Portal && !SignInDismissal.Applies(network))
             AppLauncher.Launch("--check");
     }
 }

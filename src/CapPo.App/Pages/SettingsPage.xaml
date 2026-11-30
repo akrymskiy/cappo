@@ -101,6 +101,28 @@
                     AutomationProperties.Name="Re-check interval"
                     SelectionChanged="OnRecheckChanged" />
             </Grid>
+
+            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Sign-in window" />
+            <Grid Style="{StaticResource CardStyle}" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Offer to save passwords" />
+                    <TextBlock
+                        x:Name="SavePasswordsDescription"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Text="For sign-in pages that want an account, such as an airline's. Saved in CapPo's own folder, encrypted by Windows for you; Edge's saved passwords aren't available here. Turned off, saved ones are deleted the next time the window opens." />
+                </StackPanel>
+                <ToggleSwitch
+                    x:Name="SavePasswordsSwitch"
+                    Grid.Column="1"
+                    MinWidth="0"
+                    AutomationProperties.HelpText="{Binding Text, ElementName=SavePasswordsDescription}"
+                    AutomationProperties.Name="Offer to save passwords"
+                    Toggled="OnSavePasswordsToggled" />
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </Page>
