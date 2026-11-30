@@ -39,6 +39,7 @@ internal sealed class AppController
     private long _lastDnsCheck;
     private bool? _dnsThrough;
     private int _dnsMisses;
+    private int _unreachableChecks;
 
     public AppController(Engine engine)
     {
@@ -230,6 +231,10 @@ internal sealed class AppController
                 ExitIfDone();
             };
         }
+        // Already open and the portal is back after a blip: updated where it is. Brought to the front again each time,
+        // it took the foreground from whatever the user was typing in, as often as a plane's Wi-Fi flickers.
+        else if (automatic)
+            return;
         _portal.Present();
     }
 
@@ -368,6 +373,11 @@ internal sealed class AppController
             _networkName = (result.Network?.Fingerprint, name, NetworkIdentity.Of(result.Network, name));
         }
         SignInDismissal.Observe(_networkName.Identity);
+        // Unreachable twice in a row counts as the network going away (the page reloads once it's back); once doesn't,
+        // since flaky networks (a plane's) miss single checks often, and a reload would wipe what the user was typing.
+        _unreachableChecks = result.State == NetworkState.Unreachable ? _unreachableChecks + 1 : 0;
+        if (_unreachableChecks >= 2)
+            _portal?.NetworkWentAway();
         if (result.State == NetworkState.Portal && _portal is not null)
             CheckWindowsDns();
         // Wi-Fi turned off (or airplane mode): a choice, unlike a drop, so the window for that network goes. Checked
@@ -397,7 +407,8 @@ internal sealed class AppController
             {
                 window.StartOver(result, identity, NetworkName);
                 (_lastDnsCheck, _dnsMisses, _dnsThrough) = (0, 0, null);
-                ShowSignIn(automatic: true);
+                // Another network's sign-in page: news, so to the front.
+                window.Present();
             }
             else
                 window.CloseFor($"Connected to {NetworkName} instead", "another network");

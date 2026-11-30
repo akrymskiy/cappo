@@ -144,6 +144,9 @@ public sealed partial class PortalWindow : Window
     /// <summary>The network went away (or stopped answering) since the page was loaded: reload it once it's back.</summary>
     internal bool LostNetwork { get; private set; }
 
+    /// <summary>The network stopped answering for more than one check in a row: the page likely broke meanwhile.</summary>
+    internal void NetworkWentAway() => LostNetwork = true;
+
     /// <summary>
     /// Shows the window above all others, and keeps it there until the user clicks it. Windows won't let a background
     /// app take the foreground, so Activate alone leaves it behind whatever the user is in; and the browser Windows
@@ -276,7 +279,8 @@ public sealed partial class PortalWindow : Window
         var name = _networkName;
         Title = AppTitleBar.Title = $"Sign in to {name}";
         _icon.Show(signIn: result.State == NetworkState.Portal);
-        if (result.State is NetworkState.NoNetwork or NetworkState.Unreachable)
+        // A real drop. One check timing out isn't (see NetworkWentAway): reloading then could wipe a half-typed sign-in.
+        if (result.State == NetworkState.NoNetwork)
             LostNetwork = true;
         var vpn = result.Network?.Via is { IsVpn: true } via ? via.Name : null;
         StatusText.Text = result.State switch
