@@ -47,6 +47,30 @@ public sealed class PortalMonitor : IAsyncDisposable
     /// </summary>
     public bool KeepPolling { get; set; }
 
+    /// <summary>
+    /// How often to check while held by a portal with nothing happening (<see cref="QuietAfter"/>): a plan that lets only
+    /// some apps through (messaging on a flight) looks like a portal for hours.
+    /// </summary>
+    public TimeSpan QuietPollInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long without <see cref="NoteActivity"/> or a network change before checking at the quiet pace.</summary>
+    public TimeSpan QuietAfter { get; set; } = TimeSpan.FromMinutes(5);
+
+    // When something last happened (DateTimeOffset.UtcTicks): a page loaded in the sign-in window, a network change.
+    private long _lastActivity = DateTimeOffset.UtcNow.UtcTicks;
+
+    /// <summary>
+    /// Something happened in the sign-in window (a page loaded): back to checking every few seconds, and at once if the
+    /// pace had slowed, since that may have been the sign-in.
+    /// </summary>
+    public void NoteActivity()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var before = Interlocked.Exchange(ref _lastActivity, now.UtcTicks);
+        if (now - new DateTimeOffset(before, TimeSpan.Zero) > QuietAfter)
+            _wake.Release();
+    }
+
     public DetectionResult? Last { get; private set; }
 
     /// <summary>After every check.</summary>
@@ -64,6 +88,7 @@ public sealed class PortalMonitor : IAsyncDisposable
     {
         Last = first;
         _settleUntil = DateTimeOffset.Now + SettleTime;
+        Interlocked.Exchange(ref _lastActivity, DateTimeOffset.UtcNow.UtcTicks);
         if (watchNetwork)
             WatchNetwork();
         _loop = RunAsync(skipFirst: first is not null);
@@ -102,6 +127,7 @@ public sealed class PortalMonitor : IAsyncDisposable
     {
         _log.LogInformation("Network changed");
         _settleUntil = DateTimeOffset.Now + SettleTime;
+        Interlocked.Exchange(ref _lastActivity, DateTimeOffset.UtcNow.UtcTicks);
         _wake.Release();
     }
 
@@ -153,14 +179,19 @@ public sealed class PortalMonitor : IAsyncDisposable
 
     private TimeSpan NextDelay() => NextDelay(Last?.State, DateTimeOffset.Now);
 
-    internal TimeSpan NextDelay(NetworkState? state, DateTimeOffset now) => state switch
+    internal TimeSpan NextDelay(NetworkState? state, DateTimeOffset now)
     {
-        NetworkState.Portal => PortalPollInterval,
-        NetworkState.Online => RecheckInterval,
-        _ when KeepPolling => PortalPollInterval,
-        NetworkState.NoNetwork or NetworkState.Unreachable when now < _settleUntil => SettlePoll,
-        _ => RecheckInterval,
-    };
+        var quiet = now - new DateTimeOffset(Interlocked.Read(ref _lastActivity), TimeSpan.Zero) > QuietAfter;
+        var poll = quiet ? QuietPollInterval : PortalPollInterval;
+        return state switch
+        {
+            NetworkState.Portal => poll,
+            NetworkState.Online => RecheckInterval,
+            _ when KeepPolling => poll,
+            NetworkState.NoNetwork or NetworkState.Unreachable when now < _settleUntil => SettlePoll,
+            _ => RecheckInterval,
+        };
+    }
 
     private void Publish(DetectionResult result)
     {
@@ -170,6 +201,7 @@ public sealed class PortalMonitor : IAsyncDisposable
         if (result.SameAs(previous))
             return;
 
+        Interlocked.Exchange(ref _lastActivity, DateTimeOffset.UtcNow.UtcTicks);
         StateChanged?.Invoke(result);
         if (previous?.State == NetworkState.Portal && result.State == NetworkState.Online)
         {
