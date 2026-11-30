@@ -108,7 +108,9 @@ public sealed partial class SettingsPage : Page
 
     private async void OnModeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || ModeButtons.SelectedIndex < 0)
+        // RadioButtons reports the selection made while loading only later, once its items exist: no change, and
+        // applying it would rewrite Windows' registrations at every visit (a debug build's, to its build folder).
+        if (_loading || ModeButtons.SelectedIndex < 0 || (RunMode)ModeButtons.SelectedIndex == Controller.Settings.Mode)
             return;
         await Controller.SetModeAsync((RunMode)ModeButtons.SelectedIndex);
         await RefreshLaunchAtLoginAsync();
@@ -124,7 +126,7 @@ public sealed partial class SettingsPage : Page
 
     private async void OnRecheckChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || RecheckBox.SelectedIndex < 0)
+        if (_loading || RecheckBox.SelectedIndex < 0 || AppSettings.RecheckChoices[RecheckBox.SelectedIndex] == Controller.Settings.RecheckMinutes)
             return;
         await Controller.SetRecheckAsync(AppSettings.RecheckChoices[RecheckBox.SelectedIndex]);
     }
