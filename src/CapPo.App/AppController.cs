@@ -28,8 +28,13 @@ internal sealed class AppController
     private bool _watchingConnectivity;
     private bool _reportNextCheck;
     private bool _exiting;
-    // The network's name, looked up once per network.
-    private (string? Fingerprint, string Name) _networkName = (null, "the network");
+    // The network's name and identity, looked up once per network.
+    private (string? Fingerprint, string Name, NetworkIdentity? Identity) _networkName = (null, "the network", null);
+    // The network whose portal was last seen: a sign-in is only one when it's that network that comes online.
+    private NetworkIdentity? _portalIdentity;
+    // When the UI thread was last asked to run something it hasn't yet (Environment.TickCount64), or 0.
+    private long _uiAskedAt;
+    private bool _uiStallLogged;
 
     public AppController(Engine engine)
     {
@@ -38,7 +43,11 @@ internal sealed class AppController
         {
             RecheckInterval = Settings.RecheckInterval,
         };
-        _monitor.Checked += r => App.Dispatcher.TryEnqueue(() => OnChecked(r));
+        _monitor.Checked += r =>
+        {
+            WatchUiThread();
+            App.Dispatcher.TryEnqueue(() => OnChecked(r));
+        };
         _monitor.StateChanged += r => App.Dispatcher.TryEnqueue(() => OnStateChanged(r));
         _monitor.CheckingChanged += () => App.Dispatcher.TryEnqueue(() => Changed?.Invoke());
         _monitor.SignedIn += r => App.Dispatcher.TryEnqueue(() => OnSignedIn(r));
@@ -116,7 +125,9 @@ internal sealed class AppController
                 Exit();
                 return;
             }
-            _monitor.Start(watchNetwork: false, first);
+            // Network changes matter while the window is open: On demand's trigger starts CapPo only for a portal, so
+            // joining a network that's online (a phone's hotspot) would otherwise wait for the next timed check.
+            _monitor.Start(watchNetwork: true, first);
             OnChecked(first);
             OnStateChanged(first);
         }
@@ -192,7 +203,7 @@ internal sealed class AppController
             return;
         if (_portal is null)
         {
-            _portal = new PortalWindow(_engine.Detector.Proxy.Port, last);
+            _portal = new PortalWindow(_engine.Detector.Proxy.Port, last, _networkName.Identity, NetworkName);
             _portal.Closed += (_, _) =>
             {
                 _portal = null;
@@ -323,7 +334,14 @@ internal sealed class AppController
     private void OnChecked(DetectionResult result)
     {
         if (result.Network?.Fingerprint != _networkName.Fingerprint)
-            _networkName = (result.Network?.Fingerprint, Engine.NetworkName(result));
+        {
+            var name = Engine.NetworkName(result);
+            _networkName = (result.Network?.Fingerprint, name, NetworkIdentity.Of(result.Network, name));
+        }
+        // Wi-Fi turned off (or airplane mode): a choice, unlike a drop, so the window for that network goes. Checked
+        // at every check while there's no network, since the radio may report off a moment after the drop.
+        if (result.State == NetworkState.NoNetwork && _portal is { AdapterId: { } adapter } window && WifiRadio.IsOff(adapter))
+            window.CloseFor("Wi-Fi is off", "Wi-Fi turned off");
         _tray?.Update();
         _main?.ShowSignInIcon(SignInNeeded);
         if (_reportNextCheck)
@@ -336,9 +354,29 @@ internal sealed class AppController
 
     private void OnStateChanged(DetectionResult result)
     {
+        var identity = _networkName.Identity;
+        if (result.State == NetworkState.Portal)
+            _portalIdentity = identity;
+
+        // Another network than the window's: its page means nothing here. A drop (no network) isn't another network.
+        if (_portal is { } window && result.State != NetworkState.NoNetwork && identity?.SameAs(window.NetworkIdentity) != true)
+        {
+            if (result.State == NetworkState.Portal)
+            {
+                window.StartOver(result, identity, NetworkName);
+                ShowSignIn();
+            }
+            else
+                window.CloseFor($"Connected to {NetworkName} instead", "another network");
+            return;
+        }
+
         switch (result.State)
         {
             case NetworkState.Portal:
+                // Back after a drop: the page broke meanwhile, so load it again.
+                if (_portal is { LostNetwork: true } back)
+                    back.StartOver(result, identity, NetworkName);
                 // Opens it once per capture: closed by the user, it stays closed until the state changes.
                 ShowSignIn();
                 _portal?.Update(result);
@@ -354,8 +392,38 @@ internal sealed class AppController
 
     private void OnSignedIn(DetectionResult result)
     {
-        if (!_oneShot)
+        // Online on another network (a hotspot instead) isn't a sign-in.
+        if (!_oneShot && _networkName.Identity?.SameAs(_portalIdentity) == true)
             _tray?.Notify("You're online", $"Signed in to {NetworkName}.");
+    }
+
+    /// <summary>
+    /// Notes in the log when the UI thread stops answering, and when it answers again. A window that stayed open after
+    /// CapPo found the network online was most likely a hung UI thread, which left no trace before.
+    /// </summary>
+    /// <remarks>Called on the monitor's thread at every check.</remarks>
+    private void WatchUiThread()
+    {
+        var now = Environment.TickCount64;
+        var askedAt = Interlocked.Read(ref _uiAskedAt);
+        if (askedAt != 0)
+        {
+            var waited = now - askedAt;
+            if (waited > 10_000 && !_uiStallLogged)
+            {
+                _uiStallLogged = true;
+                Log.Info($"The UI thread hasn't answered for {waited / 1000} s");
+            }
+            return;
+        }
+        Interlocked.Exchange(ref _uiAskedAt, now);
+        App.Dispatcher.TryEnqueue(() =>
+        {
+            var waited = Environment.TickCount64 - Interlocked.Exchange(ref _uiAskedAt, 0);
+            if (_uiStallLogged || waited > 5_000)
+                Log.Info($"The UI thread answered after {waited / 1000.0:0.0} s");
+            _uiStallLogged = false;
+        });
     }
 }
 

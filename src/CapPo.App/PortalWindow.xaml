@@ -52,8 +52,8 @@
 
         <Grid x:Name="ConnectedPanel" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                <FontIcon FontSize="48" Foreground="{ThemeResource SystemFillColorSuccessBrush}" Glyph="&#xE930;" />
-                <TextBlock HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" Text="You're online" />
+                <FontIcon x:Name="ConnectedIcon" FontSize="48" Foreground="{ThemeResource SystemFillColorSuccessBrush}" Glyph="&#xE930;" />
+                <TextBlock x:Name="ConnectedTitle" HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" Text="You're online" />
                 <TextBlock HorizontalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" Text="This window will close by itself." />
             </StackPanel>
         </Grid>

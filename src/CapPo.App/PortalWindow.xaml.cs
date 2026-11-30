@@ -19,13 +19,19 @@ public sealed partial class PortalWindow : Window
     private readonly int _proxyPort;
     private readonly WindowIcon _icon;
     private Uri _signInUrl;
+    private string _networkName;
     private bool _closingForGood;
+    private string? _closeReason;
     private bool _clicked;
 
-    internal PortalWindow(int proxyPort, DetectionResult result)
+    /// <param name="identity">Which network this window signs in to (<see cref="NetworkIdentity"/>).</param>
+    internal PortalWindow(int proxyPort, DetectionResult result, NetworkIdentity? identity, string networkName)
     {
         _proxyPort = proxyPort;
         _signInUrl = result.SignInUrl ?? ConnectivityProbe.ProbeUrl;
+        NetworkIdentity = identity;
+        AdapterId = result.Network?.AdapterId;
+        _networkName = networkName;
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
@@ -34,9 +40,25 @@ public sealed partial class PortalWindow : Window
         Size(1000, 780);
         Update(result);
         Activated += OnActivated;
-        Closed += (_, _) => Web.Close();
+        Closed += (_, _) =>
+        {
+            Log.Info($"Sign-in window closed ({_closeReason ?? "by the user"})");
+            Web.Close();
+        };
         _ = StartAsync();
     }
+
+    /// <summary>
+    /// The network this window is for: its sign-in page means nothing on another one. A drop and a reconnection to the
+    /// same network keep it; see <see cref="AppController"/>.
+    /// </summary>
+    internal NetworkIdentity? NetworkIdentity { get; private set; }
+
+    /// <summary>The adapter that network is on, to tell whether its Wi-Fi radio was turned off.</summary>
+    internal string? AdapterId { get; private set; }
+
+    /// <summary>The network went away (or stopped answering) since the page was loaded: reload it once it's back.</summary>
+    internal bool LostNetwork { get; private set; }
 
     /// <summary>
     /// Shows the window above all others, and keeps it there until the user clicks it. Windows won't let a background
@@ -162,11 +184,15 @@ public sealed partial class PortalWindow : Window
     public bool ClosedByCapPo => _closingForGood;
 
     /// <summary>Shows what the latest check found.</summary>
+    /// <summary>Shows what the latest check of this window's network found.</summary>
     internal void Update(DetectionResult result)
     {
-        var name = Engine.NetworkName(result);
+        // The window's own network, by name: with no network at all, there's nothing else to call it.
+        var name = _networkName;
         Title = AppTitleBar.Title = $"Sign in to {name}";
         _icon.Show(signIn: result.State == NetworkState.Portal);
+        if (result.State is NetworkState.NoNetwork or NetworkState.Unreachable)
+            LostNetwork = true;
         var vpn = result.Network?.Via is { IsVpn: true } via ? via.Name : null;
         StatusText.Text = result.State switch
         {
@@ -174,7 +200,7 @@ public sealed partial class PortalWindow : Window
                 $"Waiting for you to sign in to {name}. If the page doesn't load, turn the VPN ({vpn}) off to sign in.",
             NetworkState.Portal => $"Waiting for you to sign in to {name}. CapPo checks every few seconds.",
             NetworkState.Online => "You're online.",
-            NetworkState.NoNetwork => "Not connected to a network.",
+            NetworkState.NoNetwork => $"Not connected. Waiting for {name} to come back.",
             _ => $"Connected to {name}, but the internet isn't reachable yet.",
         };
     }
@@ -187,14 +213,42 @@ public sealed partial class PortalWindow : Window
             core.Navigate(url.AbsoluteUri);
     }
 
+    /// <summary>
+    /// Loads the sign-in page afresh: for the same network once it's back (the page broke while it was gone), or for
+    /// another network with a sign-in page of its own.
+    /// </summary>
+    internal void StartOver(DetectionResult result, NetworkIdentity? identity, string networkName)
+    {
+        var another = identity?.SameAs(NetworkIdentity) != true;
+        Log.Info(another ? $"Sign-in window: now for {networkName}" : $"Sign-in window: {networkName} is back; loading its sign-in page again");
+        NetworkIdentity = identity;
+        AdapterId = result.Network?.AdapterId;
+        _networkName = networkName;
+        LostNetwork = false;
+        Update(result);
+        Navigate(result.SignInUrl ?? ConnectivityProbe.ProbeUrl);
+    }
+
     /// <summary>Says "You're online", then closes.</summary>
-    internal async void ShowConnectedAndClose()
+    internal void ShowConnectedAndClose() => CloseWithMessage("You're online", "signed in", success: true);
+
+    /// <summary>Says why it's going (another network, Wi-Fi turned off), then closes.</summary>
+    internal void CloseFor(string message, string reason) => CloseWithMessage(message, reason, success: false);
+
+    private async void CloseWithMessage(string message, string reason, bool success)
     {
         if (_closingForGood)
             return;
         _closingForGood = true;
+        _closeReason = reason;
+        if (!success)
+        {
+            ConnectedIcon.Glyph = "";
+            ConnectedIcon.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        }
+        ConnectedTitle.Text = message;
         ConnectedPanel.Visibility = Visibility.Visible;
-        StatusText.Text = "You're online.";
+        StatusText.Text = message + ".";
         await Task.Delay(CloseDelay);
         Close();
     }
