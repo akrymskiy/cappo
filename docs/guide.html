@@ -111,8 +111,23 @@
       holds the lookups that failed before you signed in.
     </p>
     <p>
-      If you close the window yourself, it stays closed until something changes, such as another network. To open it
-      again, click <span translate="no">CapPo</span>'s icon.
+      If the network goes away while the window is open, the window stays and says it's waiting for that network to
+      come back, so shaky Wi-Fi doesn't close it; when the network is back, the sign-in page loads again. If you join
+      another network that's online instead, such as your phone's hotspot, the window says <strong>Connected to</strong>
+      that network <strong>instead</strong> and closes. Another network with a sign-in page of its own takes over the
+      window. Turning Wi-Fi off (or airplane mode on) closes it.
+    </p>
+    <p>
+      Some plans let only a few apps through, such as messaging only on a flight. To
+      <span translate="no">CapPo</span>, that still looks like a sign-in page, because web pages stay blocked. After a few
+      minutes with nothing happening, the window says so, and whether Windows' DNS gets through on that network: if it
+      doesn't, apps can't look up names, even ones the plan allows. If you're done, close the window.
+    </p>
+    <p>
+      If you close the window yourself, <span translate="no">CapPo</span> doesn't open it again by itself on that
+      network, even when it starts again later (as it does in On demand mode), until you're on another network or 12
+      hours have passed. To open it again, click <span translate="no">CapPo</span>'s icon, or <strong>Sign in</strong> in
+      Settings.
     </p>
     <p>
       Many portals sign you out after a while. <span translate="no">CapPo</span> checks again every so often (see
@@ -153,6 +168,15 @@
       How often <span translate="no">CapPo</span> checks again while you're online, for portals that sign you out when
       a session runs out: every 5, 15, 20 (the default), 30 or 60 minutes. The Microsoft Store version starts at 15
       minutes, the shortest that Windows allows for a Store app's background task.
+    </p>
+
+    <h3 id="save-passwords">Offer to save passwords</h3>
+    <p>
+      For sign-in pages that want an account, such as an airline's: the sign-in window offers to save what you type,
+      and fills it in next time. It's on by default, and the window asks before saving anything. Saved passwords stay
+      in <span translate="no">CapPo</span>'s own folder, encrypted by Windows for your account. The window can't use
+      the passwords saved in Edge, since it doesn't share Edge's browser data. Turned off, the window offers nothing,
+      and deletes what it saved the next time it opens.
     </p>
 
     <h2 id="dns">The DNS page</h2>

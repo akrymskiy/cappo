@@ -40,14 +40,19 @@
       <li><strong>Checks for a sign-in page.</strong> <span translate="no">CapPo</span> fetches Microsoft's connectivity test page
         (<code>http://www.msftconnecttest.com/connecttest.txt</code>), the same page Windows itself uses to check for
         internet access. That request goes to Microsoft, as Windows' own check does. It contains nothing about you
-        beyond what any web request does, such as your IP address.</li>
+        beyond what any web request does, such as your IP address. While the sign-in window is open,
+        <span translate="no">CapPo</span> also asks Windows to look up that same name about once a minute, to see
+        whether your DNS gets through on that network. That lookup goes to your own DNS provider, as any app's
+        would.</li>
       <li><strong>Shows the sign-in page.</strong> When a network wants you to sign in, <span translate="no">CapPo</span> shows its page in a
         window. What you type there goes to that network's sign-in page, not to <span translate="no">CapPo</span>. The page is loaded through a
         tiny proxy inside the app, which only that window uses and nothing outside your PC can reach (it listens on
         127.0.0.1 only).</li>
       <li><strong>Keeps a few files on your PC.</strong> Settings, a short log of what <span translate="no">CapPo</span> checked (network state,
         adapter names, DNS server addresses, sign-in page hosts), and the sign-in window's browser data (such as cookies
-        a sign-in page sets). They stay on your PC:
+        a sign-in page sets, and sign-in details you chose to save there, encrypted by Windows for your account; turn
+        <strong>Offer to save passwords</strong> off in Settings to stop that and delete them). They stay on your
+        PC:
         <ul>
           <li>GitHub version: <code>%LocalAppData%\CapPo</code></li>
           <li>Microsoft Store version: <span translate="no">CapPo</span>'s app data folder, which Windows removes when you uninstall <span translate="no">CapPo</span></li>
