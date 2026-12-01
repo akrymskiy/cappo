@@ -7,7 +7,8 @@ using Windows.Graphics;
 
 namespace CapPo.App;
 
-/// <summary>CapPo's window: Settings, DNS and About. Closing it leaves CapPo running in the notification area.</summary>
+/// <summary>CapPo's window: Settings, DNS and About. Closing it leaves CapPo running in the notification area
+/// (Always running), or ends CapPo once no sign-in window is open (On demand).</summary>
 public sealed partial class MainWindow : Window
 {
     private const int OpenWidth = 760, OpenHeight = 640;

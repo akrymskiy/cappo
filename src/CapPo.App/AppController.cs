@@ -12,7 +12,8 @@ namespace CapPo.App;
 /// Runs CapPo in one of two ways, on the UI thread:
 /// <list type="bullet">
 /// <item>Tray app (Always running, or opened from Start): an icon in the notification area; checks on network
-/// changes and every few minutes; opens the sign-in window when a portal shows up.</item>
+/// changes and every few minutes; opens the sign-in window when a portal shows up. In On demand mode it ends once
+/// its windows are closed.</item>
 /// <item>One-shot (<c>--check</c>, from On demand mode's trigger, once a portal was found): the sign-in window only,
 /// exiting once online or when the window is closed. Opening CapPo from Start meanwhile turns it into the tray app.</item>
 /// </list>
@@ -341,10 +342,11 @@ internal sealed class AppController
             ShowMainWindow();
     }
 
-    // A one-shot run ends with its windows; so does a tray app that lost its icon.
+    // A one-shot run ends with its windows; so does a tray app that lost its icon, and one opened in On demand mode,
+    // where Windows starts CapPo when it's needed and a copy left in the tray would only repeat its checks.
     private void ExitIfDone()
     {
-        if ((_oneShot || _tray is null) && _portal is null && _main is null)
+        if ((_oneShot || _tray is null || Settings.Mode == RunMode.OnDemand) && _portal is null && _main is null)
             Exit();
     }
 

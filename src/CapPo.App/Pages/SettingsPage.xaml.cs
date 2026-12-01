@@ -76,7 +76,7 @@ public sealed partial class SettingsPage : Page
             : $"Windows starts CapPo when a network connects, when you sign in, and every {minutes} minutes, just to check. It opens only when there's a sign-in page.";
         var onDemand = Controller.Settings.Mode == RunMode.OnDemand;
         ModeBar.IsOpen = onDemand;
-        ModeBar.Message = "CapPo stays open until you exit it. After that, it starts by itself when it's needed.";
+        ModeBar.Message = "When you close this window, CapPo ends. It starts by itself when it's needed.";
         LaunchAtLoginSwitch.IsEnabled = !onDemand;
     }
 
