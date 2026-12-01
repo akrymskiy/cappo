@@ -57,6 +57,7 @@ internal static class WebViewEnvironment
             AdditionalBrowserArguments = $"--proxy-server=http://127.0.0.1:{proxyPort} --proxy-bypass-list=<-loopback> --disable-quic",
         };
         // Cookies are kept, so portals that remember a device can; nothing else is stored, and nothing leaves the PC.
+        // The browser's own background services (configuration, SmartScreen) are refused by the proxy.
         var profile = Path.Combine(AppInfo.DataDirectory, "WebView2");
         var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, profile, options);
         Log.Info($"WebView2 {environment.BrowserVersionString}, proxy 127.0.0.1:{proxyPort}");

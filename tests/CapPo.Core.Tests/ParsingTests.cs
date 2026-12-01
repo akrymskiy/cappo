@@ -105,6 +105,18 @@ public class ParsingTests
     public void TheProxyWontConnectToThisPc(string address, bool allowed) =>
         Assert.Equal(allowed, PortalProxy.IsAllowedByDefault(IPAddress.Parse(address)));
 
+    [Theory]
+    [InlineData("config.edge.skype.com", true)]
+    [InlineData("CONFIG.EDGE.SKYPE.COM.", true)]
+    [InlineData("nav-edge.smartscreen.microsoft.com", true)]
+    [InlineData("edge.microsoft.com", true)]
+    [InlineData("www.msftconnecttest.com", false)]
+    [InlineData("login.microsoftonline.com", false)]
+    [InlineData("notedge.microsoft.com", false)]
+    [InlineData("mghr.mobilitie.com", false)]
+    public void BrowserBackgroundServicesAreRecognized(string host, bool background) =>
+        Assert.Equal(background, PortalProxy.IsBrowserBackgroundHost(host));
+
     [Fact]
     public void CaptivePortalApiJsonIsRead()
     {

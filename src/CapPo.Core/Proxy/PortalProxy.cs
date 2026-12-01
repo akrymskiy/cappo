@@ -19,7 +19,7 @@ namespace CapPo.Core.Proxy;
 /// </remarks>
 public sealed class PortalProxy : IAsyncDisposable
 {
-    /// <summary>On the proxy's own error responses, saying what failed: "dns", "connect", "blocked" or "request".</summary>
+    /// <summary>On the proxy's own error responses, saying what failed: "dns", "connect", "blocked", "skipped" or "request".</summary>
     public const string ErrorHeader = "X-CapPo-Error";
 
     private static readonly TimeSpan HeadTimeout = TimeSpan.FromSeconds(30);
@@ -52,6 +52,26 @@ public sealed class PortalProxy : IAsyncDisposable
     /// portal's DNS to point the proxy at local services. Portals do live on private addresses, so those are allowed.
     /// </summary>
     public Func<IPAddress, bool> AllowDestination { get; init; } = IsAllowedByDefault;
+
+    /// <summary>
+    /// The browser's own background services, refused before any lookup: Edge's configuration and experiments
+    /// service, SmartScreen, and edge.microsoft.com (component updates and lists). A sign-in page never needs them,
+    /// and a portal blocks them anyway until sign-in. Each entry covers its subdomains too.
+    /// </summary>
+    public static IReadOnlyList<string> BrowserBackgroundHosts { get; } =
+        ["config.edge.skype.com", "smartscreen.microsoft.com", "smartscreen-prod.microsoft.com", "edge.microsoft.com"];
+
+    public static bool IsBrowserBackgroundHost(string host)
+    {
+        host = host.TrimEnd('.');
+        foreach (var name in BrowserBackgroundHosts)
+        {
+            if (host.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith("." + name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     public void Start()
     {
@@ -132,7 +152,8 @@ public sealed class PortalProxy : IAsyncDisposable
         catch (ProxyException ex)
         {
             // Info, not Debug, so a sign-in page that "can't be reached" says why in the log; each failure once.
-            if (_loggedFailures.Count < MaxLoggedFailures && _loggedFailures.TryAdd(ex.Message, 0))
+            // Refused background services aren't failures.
+            if (ex.Kind != "skipped" && _loggedFailures.Count < MaxLoggedFailures && _loggedFailures.TryAdd(ex.Message, 0))
                 _log.LogInformation("{Status} {Kind}: {Message}", ex.Status, ex.Kind, ex.Message);
             else
                 _log.LogDebug("{Status} {Kind}: {Message}", ex.Status, ex.Kind, ex.Message);
@@ -235,6 +256,9 @@ public sealed class PortalProxy : IAsyncDisposable
 
     private async Task<NetworkStream> ConnectAsync(string host, int port)
     {
+        if (IsBrowserBackgroundHost(host))
+            throw new ProxyException(403, "skipped", $"{host} is one of the browser's background services, which the sign-in proxy doesn't connect to.");
+
         IReadOnlyList<IPAddress> addresses;
         try
         {

@@ -369,6 +369,8 @@ public sealed partial class PortalWindow : Window
         var core = Web.CoreWebView2;
         ApplyPasswordSetting(App.Controller?.Settings.SavePasswords ?? true);
         core.Settings.IsStatusBarEnabled = true;
+        // No SmartScreen: it would send each address to Microsoft, and a portal blocks it until sign-in anyway.
+        core.Settings.IsReputationCheckingRequired = false;
 #if !DEBUG
         core.Settings.AreDevToolsEnabled = false;
 #endif
