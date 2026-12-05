@@ -119,6 +119,23 @@ public sealed class PortalMonitorTests : IAsyncDisposable
     }
 
     [Fact]
+    public void UnreachableForAWhileIsTriedAgainSoonerThanTheRecheck()
+    {
+        // A hotel whose portal takes a minute to answer: past the settle time, retry after as long as it's been out.
+        var start = DateTimeOffset.Now;
+        _monitor.Publish(new DetectionResult(NetworkState.Unreachable, null, null, "", start));
+        var settled = start.AddMinutes(1);
+        Assert.Equal(TimeSpan.FromSeconds(30), _monitor.NextDelay(NetworkState.Unreachable, start.AddSeconds(10)));
+        Assert.Equal(TimeSpan.FromMinutes(1), _monitor.NextDelay(NetworkState.Unreachable, settled));
+        Assert.Equal(TimeSpan.FromMinutes(4), _monitor.NextDelay(NetworkState.Unreachable, start.AddMinutes(4)));
+        Assert.Equal(Recheck, _monitor.NextDelay(NetworkState.Unreachable, start.AddHours(1)));
+
+        // Anything else in between starts it over.
+        _monitor.Publish(new DetectionResult(NetworkState.Online, null, null, "", settled));
+        Assert.Equal(Recheck, _monitor.NextDelay(NetworkState.Unreachable, start.AddHours(1)));
+    }
+
+    [Fact]
     public void WithoutASignInWindowItSettlesBackToTheRecheck()
     {
         Assert.Equal(Poll, _monitor.NextDelay(NetworkState.Portal, Now));

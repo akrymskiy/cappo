@@ -17,6 +17,9 @@ public sealed class PortalMonitor : IAsyncDisposable
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SettlePoll = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan NetworkChangeDebounce = TimeSpan.FromSeconds(1.5);
+    // Unreachable past the settle time: try again after as long as it's been unreachable (30 s, 1, 2, 4 minutes…),
+    // up to the re-check interval. Some portals take a minute or more to answer after joining.
+    private static readonly TimeSpan UnreachableRetry = TimeSpan.FromSeconds(30);
 
     private readonly PortalDetector _detector;
     private readonly ILogger _log;
@@ -29,6 +32,8 @@ public sealed class PortalMonitor : IAsyncDisposable
     // A portal held this network since the last time online: the next online is a sign-in, even with checks in
     // between that timed out or found no network (a portal moving the client to another lease after sign-in).
     private bool _heldByPortal;
+    // Since when checks have said unreachable without a break, or null.
+    private DateTimeOffset? _unreachableSince;
 
     public PortalMonitor(PortalDetector detector, ILogger? log = null)
     {
@@ -196,6 +201,8 @@ public sealed class PortalMonitor : IAsyncDisposable
             NetworkState.Online => RecheckInterval,
             _ when KeepPolling => poll,
             NetworkState.NoNetwork or NetworkState.Unreachable when now < _settleUntil => SettlePoll,
+            NetworkState.Unreachable when _unreachableSince is { } since =>
+                TimeSpan.FromTicks(Math.Clamp((now - since).Ticks, UnreachableRetry.Ticks, Math.Max(UnreachableRetry.Ticks, RecheckInterval.Ticks))),
             _ => RecheckInterval,
         };
     }
@@ -207,6 +214,7 @@ public sealed class PortalMonitor : IAsyncDisposable
         Checked?.Invoke(result);
         if (result.State == NetworkState.Portal)
             _heldByPortal = true;
+        _unreachableSince = result.State != NetworkState.Unreachable ? null : _unreachableSince ?? result.CheckedAt;
         if (result.SameAs(previous))
             return;
 
