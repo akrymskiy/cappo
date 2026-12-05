@@ -21,8 +21,9 @@ internal sealed class Engine : IAsyncDisposable
 
     public static Engine Create(LaunchOptions options)
     {
-        // A one-shot check shouldn't keep a process around for long on a dead network.
-        var probeTimeout = TimeSpan.FromSeconds(options.Check ? 2 : 4);
+        // The same for one-shot runs: the detector stays with a sign-in window it opens, where a shorter timeout turned
+        // slow plane or hotel Wi-Fi into "unreachable", and two of those reload the page, wiping what was typed.
+        var probeTimeout = TimeSpan.FromSeconds(4);
         if (options.Simulate is not { } session)
             return new Engine(new PortalDetector(Log.Factory, new PortalDetectorOptions { ProbeTimeout = probeTimeout }), null);
 

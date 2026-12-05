@@ -13,7 +13,9 @@ internal static class WebViewEnvironment
 
     public static Task<CoreWebView2Environment> GetAsync(int proxyPort)
     {
-        if (s_environment is null || s_port != proxyPort)
+        // A failed start isn't kept: the runtime may have been mid-update, or the profile folder still held by a
+        // previous CapPo's browser, and the next window should try again.
+        if (s_environment is null || s_port != proxyPort || s_environment.IsFaulted || s_environment.IsCanceled)
         {
             s_port = proxyPort;
             s_environment = CreateAsync(proxyPort);

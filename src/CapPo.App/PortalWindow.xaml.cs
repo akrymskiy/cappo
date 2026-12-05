@@ -379,14 +379,15 @@ public sealed partial class PortalWindow : Window
     /// Signed in, but Windows is set to encrypted DNS only and it gets no answers here (the network blocks it, most
     /// likely): apps can't look names up, though CapPo's check passed. Stays open and says what the user can do.
     /// </summary>
-    internal void ShowDnsBlocked()
+    /// <param name="advice">What the user can do, by where their encrypted DNS is set.</param>
+    internal void ShowDnsBlocked(string advice)
     {
         if (_closingForGood || !_checkingDns)
             return;
         _checkingDns = false;
         SetOnlineBar(InfoBarSeverity.Warning, "Signed in, but your encrypted DNS can't get through",
-            "Windows gets no answers from your encrypted DNS on this network, so apps can't look up names. To use this "
-            + "network, allow unencrypted DNS for it in Windows' network settings, or turn on a VPN.", "Close window");
+            "Windows gets no answers from your encrypted DNS on this network, so apps can't look up names. " + advice,
+            "Close window");
         NetworkSettingsLink.Visibility = Visibility.Visible;
     }
 

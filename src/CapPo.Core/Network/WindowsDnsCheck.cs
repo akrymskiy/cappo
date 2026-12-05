@@ -41,6 +41,39 @@ public static partial class WindowsDnsCheck
         return await Task.WhenAny(query, Task.Delay(timeout)).ConfigureAwait(false) == query && await query.ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Right after a sign-in: does Windows' DNS answer within <paramref name="patience"/>? Asks afresh every
+    /// <paramref name="every"/> (encrypted DNS can take a moment once a portal lets go), without waiting on a query
+    /// stuck from before, and counts any of them answering, even late. False only when none answered in time.
+    /// </summary>
+    public static Task<bool> AnswersWithinAsync(TimeSpan patience, TimeSpan every) =>
+        AnswersWithinAsync(patience, every, static () => Query(Name));
+
+    internal static async Task<bool> AnswersWithinAsync(TimeSpan patience, TimeSpan every, Func<bool> query)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var queries = new List<Task<bool>>();
+        var nextAsk = TimeSpan.Zero;
+        while (true)
+        {
+            if (clock.Elapsed >= nextAsk && nextAsk < patience)
+            {
+                queries.Add(Task.Run(query));
+                nextAsk += every;
+            }
+            if (queries.Any(static q => q.IsCompletedSuccessfully && q.Result))
+                return true;
+            var left = patience - clock.Elapsed;
+            if (left <= TimeSpan.Zero)
+                return false;
+            // Wake for the next question, the end, or any pending query finishing, whichever comes first.
+            var wake = nextAsk < patience && nextAsk - clock.Elapsed < left ? nextAsk - clock.Elapsed : left;
+            var delay = Task.Delay(wake > TimeSpan.Zero ? wake : TimeSpan.Zero);
+            var pending = queries.Where(static q => !q.IsCompleted).ToList();
+            await (pending.Count > 0 ? Task.WhenAny(Task.WhenAny(pending), delay) : delay).ConfigureAwait(false);
+        }
+    }
+
     private static bool Query(string name)
     {
         try

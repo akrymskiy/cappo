@@ -373,7 +373,8 @@ internal sealed class AppController
         _tray?.Update();
         Changed?.Invoke();
         if (License.IsUsable && Last?.State == NetworkState.Portal)
-            ShowSignIn();
+            // Automatic: a license change isn't the user asking, so a window closed on this network stays closed.
+            ShowSignIn(automatic: true);
     }
 #endif
 
@@ -457,25 +458,22 @@ internal sealed class AppController
     {
         window.ShowCheckingDns();
         var through = true;
+        string? advice = null;
         try
         {
-            through = await Task.Run(async () =>
+            (through, advice) = await Task.Run(async () =>
             {
+                var report = DnsEncryptionReader.Read();
                 if (PretendDnsBlocked)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(3));
-                    return false;
+                    return (false, BlockedDnsAdvice(report));
                 }
-                if (DnsEncryptionReader.Read().Verdict != DnsVerdict.Strict)
-                    return true;
-                for (var attempt = 0; attempt < 3; attempt++)
-                {
-                    if (attempt > 0)
-                        await Task.Delay(TimeSpan.FromSeconds(4));
-                    if (await WindowsDnsCheck.GetsThroughAsync(TimeSpan.FromSeconds(4)))
-                        return true;
-                }
-                return false;
+                if (report.Verdict != DnsVerdict.Strict)
+                    return (true, null);
+                return await WindowsDnsCheck.AnswersWithinAsync(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5))
+                    ? (true, null)
+                    : (false, BlockedDnsAdvice(report));
             });
         }
         catch (Exception ex)
@@ -491,8 +489,31 @@ internal sealed class AppController
         else
         {
             Log.Info("Signed in, but Windows' encrypted DNS doesn't get answers on this network");
-            window.ShowDnsBlocked();
+            window.ShowDnsBlocked(advice ?? "To use this network, allow unencrypted DNS in Windows' network settings, or turn on a VPN.");
         }
+    }
+
+    /// <summary>
+    /// What the user can do when encrypted DNS doesn't get through, by where it's set: a setting for all Wi-Fi networks
+    /// overrides each network's own, so "for this network" would be advice that does nothing there.
+    /// </summary>
+    private static string BlockedDnsAdvice(DnsEncryptionReport report)
+    {
+        if (report.Policy == DohPolicy.Required)
+            return "Your organization's settings require encrypted DNS, so only a VPN may get you through here.";
+        return report.Main switch
+        {
+            { ServersFrom: DnsServersFrom.Adapter, IsWireless: true } =>
+                "Your DNS is set for all Wi-Fi networks, so to use this one, allow unencrypted fallback there (Windows' "
+                + "network settings: Wi-Fi, Hardware properties) while you're here, or turn on a VPN.",
+            { ServersFrom: DnsServersFrom.Adapter } =>
+                "Your DNS is set for this network adapter, so to use this network, allow unencrypted fallback there (Windows' "
+                + "network settings: the adapter's DNS server assignment) while you're here, or turn on a VPN.",
+            { ServersFrom: DnsServersFrom.ThisWifiNetwork } =>
+                "To use this network, allow unencrypted fallback in its DNS settings (Windows' network settings: this "
+                + "Wi-Fi network's properties), or turn on a VPN.",
+            _ => "To use this network, allow unencrypted DNS in Windows' network settings, or turn on a VPN.",
+        };
     }
 
     /// <summary>
