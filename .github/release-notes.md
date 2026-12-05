@@ -2,7 +2,21 @@
 
 Sign in to captive portals (airport, hotel, library and café Wi-Fi) while Windows keeps your DNS encrypted. Only the sign-in window uses the portal's DNS. See [cappo.krymskiy.net](https://cappo.krymskiy.net/).
 
-### What's new in 1.1
+### What's new in 1.1.1
+
+- **A moment to read what the portal shows after you sign in.** The sign-in window now says **You're online** above the page and closes 5 seconds later. Click **Keep open**, or click in the page, and it stays. Settings > **Once you're online** chooses 5, 10 or 30 seconds, or keeping it open. Notes no longer cover the top of the page; they push it down.
+- **It tells you when encrypted DNS can't get through.** Some networks block encrypted DNS, even after you sign in. If Windows is set to encrypted DNS only and gets no answers once you're online, the window stays open and says so, with what you can do about it, instead of just saying you're online.
+- **More sign-ins work, and get noticed:**
+  - Pages now load on networks whose DNS answers IPv4 lookups but ignores IPv6 ones.
+  - CapPo notices the sign-in (and clears Windows' DNS cache) even when a check in between times out.
+  - On slow Wi-Fi in On demand mode, the page no longer reloads while you type.
+  - A network that doesn't answer yet is tried again within a minute or two, instead of at the next re-check.
+- **A window you close stays closed only at that place.** Closing it on one café's "attwifi" no longer keeps it closed at another café's.
+- **On demand (this GitHub version):** the sign-in window no longer closes after two hours, which mattered on long flights. Opening CapPo yourself in On demand mode, closing its window now ends it.
+- **Safer sign-in window:** a sign-in page can't reach services running on your own PC through its network address, and the window no longer contacts Edge's background services or SmartScreen.
+- **Fixes:** connections to a portal server that never answers no longer pile up; if the sign-in window's browser failed to start once, it now tries again next time.
+
+### Also in 1.1
 
 Tried on airport and airline Wi-Fi:
 
