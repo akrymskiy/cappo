@@ -65,6 +65,13 @@ public static class Program
                 Task.Run(() => engine.DisposeAsync().AsTask()).Wait();
                 return 0;
             }
+#if !STORE_BUILD
+            if (!options.Detached && StartDetached(main))
+            {
+                Task.Run(() => engine.DisposeAsync().AsTask()).Wait();
+                return 0;
+            }
+#endif
         }
 
         main.Activated += (_, e) =>
@@ -94,6 +101,37 @@ public static class Program
         });
         return 0;
     }
+
+#if !STORE_BUILD
+    /// <summary>
+    /// GitHub build, On demand: this run is the scheduled task's, which ends with this process. Holding the sign-in
+    /// window here would keep the task running, so Task Scheduler skips the triggers meanwhile and ends it after two
+    /// hours (a long flight's window with it). The window goes to a copy of its own instead, as the Store build's
+    /// background task does; later launches hand over to that copy.
+    /// </summary>
+    /// <returns>Whether the copy started; if not, this process shows the window itself.</returns>
+    private static bool StartDetached(AppInstance main)
+    {
+        try
+        {
+            // Let the copy take "main": otherwise it would hand its launch straight back to this process.
+            main.UnregisterKey();
+            var arguments = Environment.GetCommandLineArgs().Skip(1).Append("--detached");
+            var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            foreach (var argument in arguments)
+                info.ArgumentList.Add(argument);
+            using var copy = System.Diagnostics.Process.Start(info);
+            Log.Info($"Portal found: the sign-in window opens in a copy of its own (process {copy?.Id})");
+            return copy is not null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Couldn't start a copy for the sign-in window; opening it here");
+            AppInstance.FindOrRegisterForKey("main");
+            return false;
+        }
+    }
+#endif
 
     private static async Task<DetectionResult> CheckOnceAsync(Engine engine)
     {
