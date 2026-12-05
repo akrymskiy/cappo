@@ -97,6 +97,11 @@
       <strong>Sign in to</strong> and the network's name. Only this window uses the network's DNS. Sign in as you would
       in a browser: accept the terms, type the room number, whatever the network asks.
     </p>
+    <p>
+      Windows may open your browser at the sign-in page at the same time. Whether that page loads depends on whether the
+      network lets encrypted DNS through before you sign in. Either way, you can close it:
+      <span translate="no">CapPo</span>'s window handles the sign-in, and it stays on top until you click it.
+    </p>
     <ul>
       <li>At the top: <strong>Back</strong>, <strong>Reload</strong>, and the address of the page you're on, with a
         lock when it's HTTPS. Check the address before you type a password or a card number, as you would anywhere.</li>
@@ -106,9 +111,18 @@
         or the page stopped working.</li>
     </ul>
     <p>
-      Once you're online, the window says <strong>You're online</strong> and closes by itself, and a notification says
-      which network you're signed in to. <span translate="no">CapPo</span> also clears Windows' DNS cache, which still
-      holds the lookups that failed before you signed in.
+      Once you're online, the window says <strong>You're online</strong> and closes 5 seconds later, and a notification
+      says which network you're signed in to. Some portals show something worth reading after you sign in: click
+      <strong>Keep open</strong>, or click anywhere in the page, and the window stays until you close it (see
+      <a href="#once-online">Once you're online</a>). A window kept open still uses the network's DNS, so use your
+      browser for anything else. <span translate="no">CapPo</span> also clears Windows' DNS cache, which still holds
+      the lookups that failed before you signed in.
+    </p>
+    <p>
+      Some networks block encrypted DNS, even after you sign in. If Windows is set to encrypted DNS only and gets no
+      answers once you're online, the window stays open and says <strong>Signed in, but your encrypted DNS can't get
+      through</strong>: apps can't look up names on that network. To use it, allow unencrypted DNS for that network in
+      Windows' network settings (the window has a link), or turn on a VPN.
     </p>
     <p>
       If the network goes away while the window is open, the window stays and says it's waiting for that network to
@@ -168,6 +182,13 @@
       How often <span translate="no">CapPo</span> checks again while you're online, for portals that sign you out when
       a session runs out: every 5, 15, 20 (the default), 30 or 60 minutes. The Microsoft Store version starts at 15
       minutes, the shortest that Windows allows for a Store app's background task.
+    </p>
+
+    <h3 id="once-online">Once you're online</h3>
+    <p>
+      What the sign-in window does after you sign in: close after 5 seconds (the default), 10 or 30, or keep it open.
+      While it counts down, <strong>Keep open</strong> or a click in the page keeps it open. Kept open, it says you're
+      online and stays until you close it.
     </p>
 
     <h3 id="save-passwords">Offer to save passwords</h3>
