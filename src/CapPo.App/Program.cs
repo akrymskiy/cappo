@@ -66,10 +66,13 @@ public static class Program
                 return 0;
             }
 #if !STORE_BUILD
-            if (!options.Detached && StartDetached(main))
+            if (!options.Detached)
             {
+                // Released first: the copy makes its own (and with --simulate-portal, wants the same port).
                 Task.Run(() => engine.DisposeAsync().AsTask()).Wait();
-                return 0;
+                if (StartDetached(main))
+                    return 0;
+                engine = Engine.Create(options);
             }
 #endif
         }
