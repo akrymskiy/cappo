@@ -26,6 +26,9 @@ public sealed class PortalMonitor : IAsyncDisposable
     private Task _loop = Task.CompletedTask;
     private DateTimeOffset _settleUntil;
     private bool _watching;
+    // A portal held this network since the last time online: the next online is a sign-in, even with checks in
+    // between that timed out or found no network (a portal moving the client to another lease after sign-in).
+    private bool _heldByPortal;
 
     public PortalMonitor(PortalDetector detector, ILogger? log = null)
     {
@@ -82,11 +85,15 @@ public sealed class PortalMonitor : IAsyncDisposable
     /// <summary>A portal let you through; the DNS cache has been flushed.</summary>
     public event Action<DetectionResult>? SignedIn;
 
+    /// <summary>Flushes Windows' DNS cache; tests replace it.</summary>
+    internal Func<bool> FlushDnsCache { get; init; } = DnsCache.Flush;
+
     /// <summary>Starts checking. With <paramref name="watchNetwork"/>, network changes trigger a check too.</summary>
     /// <param name="first">A check already made (e.g. by a one-shot run), so it isn't repeated at once.</param>
     public void Start(bool watchNetwork, DetectionResult? first = null)
     {
         Last = first;
+        _heldByPortal = first?.State == NetworkState.Portal;
         _settleUntil = DateTimeOffset.Now + SettleTime;
         Interlocked.Exchange(ref _lastActivity, DateTimeOffset.UtcNow.UtcTicks);
         if (watchNetwork)
@@ -193,20 +200,23 @@ public sealed class PortalMonitor : IAsyncDisposable
         };
     }
 
-    private void Publish(DetectionResult result)
+    internal void Publish(DetectionResult result)
     {
         var previous = Last;
         Last = result;
         Checked?.Invoke(result);
+        if (result.State == NetworkState.Portal)
+            _heldByPortal = true;
         if (result.SameAs(previous))
             return;
 
         Interlocked.Exchange(ref _lastActivity, DateTimeOffset.UtcNow.UtcTicks);
         StateChanged?.Invoke(result);
-        if (previous?.State == NetworkState.Portal && result.State == NetworkState.Online)
+        if (result.State == NetworkState.Online && _heldByPortal)
         {
+            _heldByPortal = false;
             // While the portal blocked encrypted DNS, Windows cached the failures.
-            var flushed = DnsCache.Flush();
+            var flushed = FlushDnsCache();
             _log.LogInformation("Signed in; DNS cache flushed: {Flushed}", flushed);
             SignedIn?.Invoke(result);
         }
