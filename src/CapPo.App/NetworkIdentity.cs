@@ -14,10 +14,24 @@ internal sealed record NetworkIdentity(string AdapterId, string? Name, string Ad
     public static NetworkIdentity? Of(ActiveNetwork? network, string name) => network is null
         ? null
         : new(network.AdapterId, name != network.AdapterName ? name : null,
-            $"{string.Join(",", network.DnsServers)}|{string.Join(",", network.Gateways)}");
+            $"{string.Join(",", network.DnsServers)}|{string.Join(",", network.Gateways)}")
+        {
+            GatewayMac = network.GatewayMac,
+        };
+
+    /// <summary>The gateway's MAC address, when known: see <see cref="SamePlace"/>.</summary>
+    public string? GatewayMac { get; init; }
 
     public bool SameAs(NetworkIdentity? other) =>
         other is not null
         && string.Equals(other.AdapterId, AdapterId, StringComparison.OrdinalIgnoreCase)
         && (Name is not null && other.Name is not null ? Name == other.Name : Addresses == other.Addresses);
+
+    /// <summary>
+    /// The same network at the same place: <see cref="SameAs"/>, and behind the same gateway when both know it. One
+    /// café's "attwifi" isn't another's. Only for remembering a closed window; the window itself goes by
+    /// <see cref="SameAs"/>, since a venue can have several access points.
+    /// </summary>
+    public bool SamePlace(NetworkIdentity? other) =>
+        SameAs(other) && (GatewayMac is null || other!.GatewayMac is null || GatewayMac == other.GatewayMac);
 }

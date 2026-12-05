@@ -46,6 +46,13 @@ public sealed record ActiveNetwork(
     public string Fingerprint =>
         $"{AdapterId}|{string.Join(",", DnsServers)}|{string.Join(",", Gateways)}|{Via?.InterfaceIndex}";
 
+    /// <summary>
+    /// The IPv4 gateway's hardware (MAC) address, from Windows' ARP cache, or null. Not part of
+    /// <see cref="Fingerprint"/>: it tells one café's "attwifi" from another's, which only remembering a closed sign-in
+    /// window needs.
+    /// </summary>
+    public string? GatewayMac { get; init; }
+
     public override string ToString() =>
         $"{AdapterName} {AdapterId}, DNS {string.Join(", ", DnsServers)} ({DnsSource}), gateway {string.Join(", ", Gateways)}"
         + (Via is { } via ? $", traffic through {via.Name}{(via.IsVpn ? " (VPN)" : "")}" : "");
@@ -97,8 +104,34 @@ public static partial class ActiveNetworkFinder
             var isVpn = LooksLikeVpn(via.NetworkInterfaceType, via.Description, Gateways(viaProperties).Count > 0);
             found = found with { Via = new TrafficRoute(via.Name, best, isVpn) };
         }
-        return found;
+        return found with { GatewayMac = MacOf(found.Gateways.FirstOrDefault(static g => g.AddressFamily == AddressFamily.InterNetwork)) };
     }
+
+    /// <summary>
+    /// A neighbour's MAC address, as hex. SendARP answers from the ARP cache, where a gateway just used is; it asks the
+    /// network (for up to a few seconds) only if it isn't. Called on the checking thread, never the UI's.
+    /// </summary>
+    private static string? MacOf(IPAddress? address)
+    {
+        if (address is null)
+            return null;
+        try
+        {
+            var mac = new byte[8];
+            var length = (uint)mac.Length;
+            var destination = BitConverter.ToUInt32(address.GetAddressBytes(), 0);
+            return SendARP(destination, 0, mac, ref length) == 0 && length is > 0 and <= 8
+                ? Convert.ToHexString(mac, 0, (int)length)
+                : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    [LibraryImport("iphlpapi.dll")]
+    private static partial int SendARP(uint destination, uint source, [Out] byte[] mac, ref uint length);
 
     /// <summary>
     /// Whether a connection that carries internet traffic in place of the network's adapter is a VPN, not just another

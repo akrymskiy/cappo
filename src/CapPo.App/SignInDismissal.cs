@@ -4,7 +4,8 @@ namespace CapPo.App;
 /// The user closed the sign-in window on a network: CapPo doesn't open it there again by itself, also across starts,
 /// since On demand mode starts CapPo anew at every network change and re-check (on a flight, a plan that lets only
 /// messaging through looks like a portal for hours). Kept until CapPo sees another network, or for
-/// <see cref="Lasts"/>, so the same flight's Wi-Fi on the next trip gets its window. Opening the window from CapPo
+/// <see cref="Lasts"/>, so the same flight's Wi-Fi on the next trip gets its window. A network of the same name behind
+/// another gateway (another café's "attwifi") is another network here. Opening the window from CapPo
 /// ends it. A drop (no network) doesn't.
 /// </summary>
 internal static class SignInDismissal
@@ -14,7 +15,7 @@ internal static class SignInDismissal
     private static bool s_loaded;
     private static (NetworkIdentity Network, DateTimeOffset At)? s_entry;
 
-    // Plain lines, not JSON: four values, and nothing for trimming to break.
+    // Plain lines, not JSON: five values, and nothing for trimming to break.
     private static string FilePath => Path.Combine(AppInfo.DataDirectory, "dismissed.txt");
 
     /// <summary>Whether the window was closed on this network: don't open it by itself.</summary>
@@ -23,7 +24,7 @@ internal static class SignInDismissal
         lock (s_lock)
         {
             Load();
-            return network is not null && s_entry is { } e && e.Network.SameAs(network) && DateTimeOffset.Now - e.At < Lasts;
+            return network is not null && s_entry is { } e && e.Network.SamePlace(network) && DateTimeOffset.Now - e.At < Lasts;
         }
     }
 
@@ -48,7 +49,7 @@ internal static class SignInDismissal
         {
             s_entry = (network, DateTimeOffset.Now);
             s_loaded = true;
-            Write([network.AdapterId, network.Name ?? "", network.Addresses, s_entry.Value.At.ToString("O")]);
+            Write([network.AdapterId, network.Name ?? "", network.Addresses, s_entry.Value.At.ToString("O"), network.GatewayMac ?? ""]);
         }
         Log.Info("Sign-in window closed by the user: CapPo won't open it again by itself on this network");
     }
@@ -73,7 +74,7 @@ internal static class SignInDismissal
         lock (s_lock)
         {
             Load();
-            another = network is not null && s_entry is { } e && !e.Network.SameAs(network);
+            another = network is not null && s_entry is { } e && !e.Network.SamePlace(network);
         }
         if (another)
             Forget();
@@ -86,9 +87,13 @@ internal static class SignInDismissal
         s_loaded = true;
         try
         {
-            if (File.Exists(FilePath) && File.ReadAllLines(FilePath) is [var adapter, var name, var addresses, var at, ..]
+            // A fifth line, the gateway's MAC, since 1.1.1; older files have four.
+            if (File.Exists(FilePath) && File.ReadAllLines(FilePath) is [var adapter, var name, var addresses, var at, .. var rest]
                 && DateTimeOffset.TryParse(at, null, System.Globalization.DateTimeStyles.RoundtripKind, out var when))
-                s_entry = (new NetworkIdentity(adapter, name.Length == 0 ? null : name, addresses), when);
+                s_entry = (new NetworkIdentity(adapter, name.Length == 0 ? null : name, addresses)
+                {
+                    GatewayMac = rest is [{ Length: > 0 } mac, ..] ? mac : null,
+                }, when);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
