@@ -41,6 +41,12 @@ public sealed class PortalProxy : IAsyncDisposable
         _log = log ?? NullLogger.Instance;
     }
 
+    /// <summary>
+    /// How long a server has to start its answer to a plain http request. A portal's server that accepts and then says
+    /// nothing gets a 502 rather than a page that loads forever.
+    /// </summary>
+    public TimeSpan ResponseTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>The port it listens on, once started.</summary>
     public int Port { get; private set; }
 
@@ -96,6 +102,7 @@ public sealed class PortalProxy : IAsyncDisposable
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();
         return !IPAddress.IsLoopback(address)
+            && !LocalAddresses.IsThisPc(address)
             && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
             && !address.Equals(IPAddress.Broadcast)
             && !address.IsIPv6Multicast
@@ -220,19 +227,45 @@ public sealed class PortalProxy : IAsyncDisposable
 
         _log.LogDebug("{Method} {Host}{Path}", method, uri.Authority, path.Length > 80 ? path[..80] + "…" : path);
         await using var upstream = await ConnectAsync(uri.IdnHost, uri.Port).ConfigureAwait(false);
-        await upstream.WriteAsync(request.ToBytes(), _stop.Token).ConfigureAwait(false);
+        // This exchange: ends with the proxy, or when the client hangs up (below).
+        using var exchange = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        var token = exchange.Token;
+        await upstream.WriteAsync(request.ToBytes(), token).ConfigureAwait(false);
         var body = reader.TakeBuffered();
         if (!body.IsEmpty)
-            await upstream.WriteAsync(body, _stop.Token).ConfigureAwait(false);
+            await upstream.WriteAsync(body, token).ConfigureAwait(false);
 
-        // The rest of the request body (a portal's sign-in form), while the response comes back.
-        _ = client.CopyToAsync(upstream, _stop.Token).ContinueWith(static _ => { }, TaskScheduler.Default);
+        // The rest of the request body (a portal's sign-in form), while the response comes back. When that ends, the
+        // client has hung up (browsers don't half-close): it gave up waiting, so stop waiting for the server too.
+        // Otherwise a server that accepts and never answers keeps its connection, and this task, for good.
+        _ = client.CopyToAsync(upstream, token).ContinueWith(_ =>
+        {
+            try
+            {
+                exchange.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The exchange was over already.
+            }
+        }, TaskScheduler.Default);
 
         var responses = new HeadReader(upstream);
+        using var answer = CancellationTokenSource.CreateLinkedTokenSource(token);
+        answer.CancelAfter(ResponseTimeout);
         while (true)
         {
-            var response = await responses.ReadHeadAsync(_stop.Token).ConfigureAwait(false)
-                ?? throw new ProxyException(502, "connect", $"{uri.Authority} closed the connection without answering.");
+            HttpHead? response;
+            try
+            {
+                response = await responses.ReadHeadAsync(answer.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                throw new ProxyException(502, "connect", $"{uri.Authority} didn't answer within {ResponseTimeout.TotalSeconds:0.#} s.");
+            }
+            if (response is null)
+                throw new ProxyException(502, "connect", $"{uri.Authority} closed the connection without answering.");
             var status = response.StatusCode;
             // 100 Continue and 103 Early Hints come before the real response.
             var interim = status is >= 100 and < 200 and not 101;
@@ -242,16 +275,16 @@ public sealed class PortalProxy : IAsyncDisposable
                 response.Remove("Proxy-Connection");
                 response.Set("Connection", "close");
             }
-            await client.WriteAsync(response.ToBytes(), _stop.Token).ConfigureAwait(false);
+            await client.WriteAsync(response.ToBytes(), token).ConfigureAwait(false);
             if (!interim)
                 break;
         }
 
         var rest = responses.TakeBuffered();
         if (!rest.IsEmpty)
-            await client.WriteAsync(rest, _stop.Token).ConfigureAwait(false);
-        // Until the server closes: it was asked to, after this response.
-        await upstream.CopyToAsync(client, _stop.Token).ConfigureAwait(false);
+            await client.WriteAsync(rest, token).ConfigureAwait(false);
+        // Until the server closes (it was asked to, after this response), or the client hangs up.
+        await upstream.CopyToAsync(client, token).ConfigureAwait(false);
     }
 
     private async Task<NetworkStream> ConnectAsync(string host, int port)

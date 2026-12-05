@@ -88,6 +88,75 @@ public sealed class ProxyTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Fact]
+    public async Task AClientGivingUpClosesTheConnectionToASilentServer()
+    {
+        // A portal's web server that accepts and never answers, while the browser (or the probe) gives up.
+        var ct = TestContext.Current.CancellationToken;
+        using var silent = new SilentOrigin();
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(IPAddress.Loopback, _proxy.Port, ct);
+            await client.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+                $"GET http://origin.test:{silent.Port}/ HTTP/1.1\r\nHost: origin.test:{silent.Port}\r\n\r\n"), ct);
+            await silent.RequestSeen.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        }
+
+        // The proxy hangs up on the server too, rather than waiting for an answer that never comes.
+        await silent.Closed.WaitAsync(TimeSpan.FromSeconds(5), ct);
+    }
+
+    [Fact]
+    public async Task AServerThatNeverAnswersGetsAMarked502()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var silent = new SilentOrigin();
+        await using var proxy = new PortalProxy(new StubResolver()) { AllowDestination = _ => true, ResponseTimeout = TimeSpan.FromMilliseconds(300) };
+        proxy.Start();
+        using var http = new HttpClient(new SocketsHttpHandler { Proxy = new WebProxy(proxy.Address), UseProxy = true });
+
+        using var response = await http.GetAsync($"http://origin.test:{silent.Port}/", ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal("connect", response.Headers.GetValues(PortalProxy.ErrorHeader).Single());
+    }
+
+    /// <summary>Accepts one connection, reads the request, never answers; notes when the other side hangs up.</summary>
+    private sealed class SilentOrigin : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly TaskCompletionSource _requestSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public SilentOrigin()
+        {
+            _listener.Start();
+            _ = Task.Run(async () =>
+            {
+                using var connection = await _listener.AcceptTcpClientAsync();
+                var stream = connection.GetStream();
+                await ReadUntilAsync(stream, "\r\n\r\n");
+                _requestSeen.TrySetResult();
+                try
+                {
+                    while (await stream.ReadAsync(new byte[256]) > 0)
+                    {
+                    }
+                }
+                catch (IOException)
+                {
+                }
+                _closed.TrySetResult();
+            });
+        }
+
+        public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+        public Task RequestSeen => _requestSeen.Task;
+        public Task Closed => _closed.Task;
+
+        public void Dispose() => _listener.Stop();
+    }
+
     private HttpClient Client() => new(new SocketsHttpHandler { Proxy = new WebProxy(_proxy.Address), UseProxy = true });
 
     private async Task ServeOriginAsync()
