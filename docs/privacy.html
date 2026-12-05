@@ -26,7 +26,7 @@
 
   <main class="wrap page">
     <h1>Privacy policy</h1>
-    <p class="updated">Last updated: 22 November 2026</p>
+    <p class="updated">Last updated: 5 December 2026</p>
 
     <p>
       <span translate="no">CapPo</span> does not collect, store or transmit any personal data. It has no telemetry, analytics, crash reporting or
@@ -40,8 +40,8 @@
       <li><strong>Checks for a sign-in page.</strong> <span translate="no">CapPo</span> fetches Microsoft's connectivity test page
         (<code>http://www.msftconnecttest.com/connecttest.txt</code>), the same page Windows itself uses to check for
         internet access. That request goes to Microsoft, as Windows' own check does. It contains nothing about you
-        beyond what any web request does, such as your IP address. While the sign-in window is open,
-        <span translate="no">CapPo</span> also asks Windows to look up that same name about once a minute, to see
+        beyond what any web request does, such as your IP address. While the sign-in window is open, and a few times
+        right after you sign in, <span translate="no">CapPo</span> also asks Windows to look up that same name, to see
         whether your DNS gets through on that network. That lookup goes to your own DNS provider, as any app's
         would.</li>
       <li><strong>Shows the sign-in page.</strong> When a network wants you to sign in, <span translate="no">CapPo</span> shows its page in a
@@ -49,7 +49,9 @@
         tiny proxy inside the app, which only that window uses and nothing outside your PC can reach (it listens on
         127.0.0.1 only).</li>
       <li><strong>Keeps a few files on your PC.</strong> Settings, a short log of what <span translate="no">CapPo</span> checked (network state,
-        adapter names, DNS server addresses, sign-in page hosts), and the sign-in window's browser data (such as cookies
+        adapter names, DNS server addresses, sign-in page hosts), the network where you last closed the sign-in window
+        so it doesn't open there again by itself (its Wi-Fi name, DNS and gateway addresses, and the gateway's hardware
+        address; forgotten on another network or after 12 hours), and the sign-in window's browser data (such as cookies
         a sign-in page sets, and sign-in details you chose to save there, encrypted by Windows for your account; turn
         <strong>Offer to save passwords</strong> off in Settings to stop that and delete them). They stay on your
         PC:
