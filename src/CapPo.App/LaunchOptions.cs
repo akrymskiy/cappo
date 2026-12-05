@@ -12,11 +12,13 @@ namespace CapPo.App;
 /// expire, to try the sign-in window without a captive network.</item>
 /// <item><c>--pretend-no-webview2</c> (debug builds): act as if the WebView2 Runtime were missing, to try CapPo's
 /// warnings about it.</item>
+/// <item><c>--pretend-dns-blocked</c> (debug builds): act as if Windows' encrypted DNS got no answers after sign-in, to
+/// try the sign-in window's warning about it.</item>
 /// <item><c>--screenshots</c> (debug builds, with --simulate-portal): a hotel-like sign-in page and a made-up network
 /// name, for the Store's screenshots.</item>
 /// </list>
 /// </remarks>
-internal sealed record LaunchOptions(bool Check, bool Startup, bool Unregister, bool BackgroundTaskServer, TimeSpan? Simulate, bool PretendNoWebView2 = false, bool Screenshots = false)
+internal sealed record LaunchOptions(bool Check, bool Startup, bool Unregister, bool BackgroundTaskServer, TimeSpan? Simulate, bool PretendNoWebView2 = false, bool Screenshots = false, bool PretendDnsBlocked = false)
 {
     public bool SimulatePortal => Simulate is not null;
 
@@ -32,12 +34,13 @@ internal sealed record LaunchOptions(bool Check, bool Startup, bool Unregister, 
                 ? TimeSpan.FromMinutes(m)
                 : Timeout.InfiniteTimeSpan;
 #endif
-        bool pretendNoWebView2 = false, screenshots = false;
+        bool pretendNoWebView2 = false, screenshots = false, pretendDnsBlocked = false;
 #if DEBUG
         pretendNoWebView2 = Has("--pretend-no-webview2");
         screenshots = Has("--screenshots");
+        pretendDnsBlocked = Has("--pretend-dns-blocked");
 #endif
-        return new(Has("--check"), Has("--startup"), Has("--unregister"), Has("-RegisterForBGTaskServer"), simulate, pretendNoWebView2, screenshots);
+        return new(Has("--check"), Has("--startup"), Has("--unregister"), Has("-RegisterForBGTaskServer"), simulate, pretendNoWebView2, screenshots, pretendDnsBlocked);
     }
 
     /// <summary>From a launch redirected to the running CapPo: its arguments as one string.</summary>

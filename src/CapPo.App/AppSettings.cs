@@ -43,6 +43,15 @@ public sealed class AppSettings
     /// </summary>
     public bool SavePasswords { get; set; } = true;
 
+    /// <summary>The choices for <see cref="SignInCloseSeconds"/>; 0 keeps the window open.</summary>
+    public static readonly int[] SignInCloseChoices = [5, 10, 30, 0];
+
+    /// <summary>
+    /// Once online, the sign-in window says so and closes this many seconds later, unless kept open. 0: it stays open,
+    /// offering to close.
+    /// </summary>
+    public int SignInCloseSeconds { get; set; } = 5;
+
     /// <summary>GitHub build: CapPo has made its Start menu shortcut, so one missing now was deleted by the user.</summary>
     public bool StartMenuShortcutMade { get; set; }
 
@@ -58,6 +67,8 @@ public sealed class AppSettings
             {
                 // E.g. 5 minutes saved by a build that offered it.
                 loaded.RecheckMinutes = Math.Max(loaded.RecheckMinutes, RecheckChoices[0]);
+                if (Array.IndexOf(SignInCloseChoices, loaded.SignInCloseSeconds) < 0)
+                    loaded.SignInCloseSeconds = SignInCloseChoices[0];
                 return loaded;
             }
         }

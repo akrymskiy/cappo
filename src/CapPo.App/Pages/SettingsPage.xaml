@@ -109,6 +109,26 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Once you're online" />
+                    <TextBlock
+                        x:Name="SignInCloseDescription"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Text="What the sign-in window does after you sign in. While it counts down, Keep open or a click in the page keeps it open." />
+                </StackPanel>
+                <ComboBox
+                    x:Name="SignInCloseBox"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    AutomationProperties.HelpText="{Binding Text, ElementName=SignInCloseDescription}"
+                    AutomationProperties.Name="Once you're online"
+                    SelectionChanged="OnSignInCloseChanged" />
+            </Grid>
+            <Grid Style="{StaticResource CardStyle}" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="Offer to save passwords" />
                     <TextBlock
                         x:Name="SavePasswordsDescription"

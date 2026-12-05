@@ -17,6 +17,8 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         foreach (var minutes in AppSettings.RecheckChoices)
             RecheckBox.Items.Add(minutes == 60 ? "Every hour" : $"Every {minutes} minutes");
+        foreach (var seconds in AppSettings.SignInCloseChoices)
+            SignInCloseBox.Items.Add(seconds > 0 ? $"Close after {seconds} seconds" : "Keep it open");
         Loaded += OnLoaded;
         Unloaded += (_, _) => Controller.Changed -= Refresh;
     }
@@ -29,6 +31,7 @@ public sealed partial class SettingsPage : Page
         var recheck = Array.IndexOf(AppSettings.RecheckChoices, settings.RecheckMinutes);
         RecheckBox.SelectedIndex = recheck >= 0 ? recheck : Array.IndexOf(AppSettings.RecheckChoices, 20);
         SavePasswordsSwitch.IsOn = settings.SavePasswords;
+        SignInCloseBox.SelectedIndex = Math.Max(0, Array.IndexOf(AppSettings.SignInCloseChoices, settings.SignInCloseSeconds));
         Refresh();
         await RefreshLaunchAtLoginAsync();
         _loading = false;
@@ -130,6 +133,14 @@ public sealed partial class SettingsPage : Page
         if (_loading || SavePasswordsSwitch.IsOn == Controller.Settings.SavePasswords)
             return;
         Controller.SetSavePasswords(SavePasswordsSwitch.IsOn);
+    }
+
+    private void OnSignInCloseChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SignInCloseBox.SelectedIndex < 0
+            || AppSettings.SignInCloseChoices[SignInCloseBox.SelectedIndex] == Controller.Settings.SignInCloseSeconds)
+            return;
+        Controller.SetSignInCloseSeconds(AppSettings.SignInCloseChoices[SignInCloseBox.SelectedIndex]);
     }
 
     private async void OnRecheckChanged(object sender, SelectionChangedEventArgs e)

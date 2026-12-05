@@ -61,6 +61,9 @@ internal sealed class AppController
 
     public AppSettings Settings { get; } = AppSettings.Load();
 
+    /// <summary>Debug builds' --pretend-dns-blocked: Windows' DNS "gets no answers" after sign-in.</summary>
+    public static bool PretendDnsBlocked { get; set; }
+
     public LicenseInfo License { get; private set; } = LicenseInfo.Full;
 
     public DetectionResult? Last => _monitor.Last;
@@ -277,6 +280,13 @@ internal sealed class AppController
         _portal?.ApplyPasswordSetting(on);
     }
 
+    public void SetSignInCloseSeconds(int seconds)
+    {
+        Settings.SignInCloseSeconds = seconds;
+        Settings.Save();
+        Log.Info(seconds > 0 ? $"The sign-in window closes {seconds} s after online" : "The sign-in window stays open once online");
+    }
+
     public async Task SetRecheckAsync(int minutes)
     {
         Settings.RecheckMinutes = minutes;
@@ -428,11 +438,60 @@ internal sealed class AppController
                 _portal?.Update(result);
                 break;
             case NetworkState.Online:
-                _portal?.ShowConnectedAndClose();
+                if (_portal is { } signedIn)
+                    _ = AfterSignInAsync(signedIn);
                 break;
             default:
                 _portal?.Update(result);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Signed in with the window open. With Windows set to encrypted DNS only, CapPo's check (which uses the network's
+    /// DNS) can't tell whether apps can look names up: a network that blocks encrypted DNS leaves them with none. So
+    /// Windows' DNS is asked first, a few times, since encrypted DNS can take a moment after a portal lets go. If it
+    /// answers (or isn't encrypted only), the window counts down as usual; if not, it stays and says why apps fail.
+    /// </summary>
+    private async Task AfterSignInAsync(PortalWindow window)
+    {
+        window.ShowCheckingDns();
+        var through = true;
+        try
+        {
+            through = await Task.Run(async () =>
+            {
+                if (PretendDnsBlocked)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3));
+                    return false;
+                }
+                if (DnsEncryptionReader.Read().Verdict != DnsVerdict.Strict)
+                    return true;
+                for (var attempt = 0; attempt < 3; attempt++)
+                {
+                    if (attempt > 0)
+                        await Task.Delay(TimeSpan.FromSeconds(4));
+                    if (await WindowsDnsCheck.GetsThroughAsync(TimeSpan.FromSeconds(4)))
+                        return true;
+                }
+                return false;
+            });
+        }
+        catch (Exception ex)
+        {
+            // Unsure: the usual countdown, rather than a warning that may be wrong.
+            Log.Error(ex, "Couldn't check Windows' DNS after sign-in");
+        }
+        // Closed, replaced or captive again meanwhile: the window has moved on (it ignores a stale answer too).
+        if (_portal != window || Last?.State != NetworkState.Online)
+            return;
+        if (through)
+            window.ShowOnline(closeAfterSeconds: Settings.SignInCloseSeconds);
+        else
+        {
+            Log.Info("Signed in, but Windows' encrypted DNS doesn't get answers on this network");
+            window.ShowDnsBlocked();
         }
     }
 

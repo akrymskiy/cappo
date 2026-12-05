@@ -10,7 +10,7 @@ namespace CapPo.App;
 
 /// <summary>
 /// Shows the captive portal's sign-in page in WebView2, through CapPo's proxy. CapPo keeps checking meanwhile
-/// (<see cref="PortalMonitor"/>); once online, the window says so and closes.
+/// (<see cref="PortalMonitor"/>); once online, the window says so and closes a few seconds later, unless kept open.
 /// </summary>
 public sealed partial class PortalWindow : Window
 {
@@ -27,6 +27,13 @@ public sealed partial class PortalWindow : Window
     private bool _clicked;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _limitedHint;
     private string? _dnsNote;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _countdown;
+    private int _secondsLeft;
+    // Online on this window's network; Windows' DNS being checked before saying more; the user kept it open after a
+    // sign-in (until another network's).
+    private bool _online;
+    private bool _checkingDns;
+    private bool _keptOpen;
 
     /// <param name="identity">Which network this window signs in to (<see cref="NetworkIdentity"/>).</param>
     internal PortalWindow(int proxyPort, DetectionResult result, NetworkIdentity? identity, string networkName)
@@ -47,12 +54,16 @@ public sealed partial class PortalWindow : Window
         _limitedHint.IsRepeating = false;
         _limitedHint.Tick += (_, _) => ShowLimitedHint();
         _limitedHint.Start();
+        _countdown = DispatcherQueue.CreateTimer();
+        _countdown.Interval = TimeSpan.FromSeconds(1);
+        _countdown.Tick += (_, _) => OnCountdownTick();
         Update(result);
         Activated += OnActivated;
         Closed += (_, _) =>
         {
             _limitedHint.Stop();
-            Log.Info($"Sign-in window closed ({_closeReason ?? "by the user"})");
+            _countdown.Stop();
+            Log.Info($"Sign-in window closed ({_closeReason ?? (_online ? "by the user, after signing in" : "by the user")})");
             Web.Close();
         };
         _ = StartAsync();
@@ -61,20 +72,23 @@ public sealed partial class PortalWindow : Window
     /// <summary>Something happened in the window (a page loaded, the user clicked it): CapPo checks often again.</summary>
     internal event Action? Activity;
 
-    /// <summary>The user closed it (not CapPo, online or exiting): it stays closed on this network.</summary>
-    internal bool ClosedByUser => !_closingForGood;
+    /// <summary>
+    /// The user closed it before signing in (not CapPo, and not after online): it stays closed on this network.
+    /// </summary>
+    internal bool ClosedByUser => !_closingForGood && !_online;
 
     private void OnActivity()
     {
-        // The hint is for a window left alone; anything happening starts the wait over.
+        // The hint is for a window left alone; anything happening starts the wait over. Online, there's no wait.
         _limitedHint.Stop();
-        _limitedHint.Start();
+        if (!_online)
+            _limitedHint.Start();
         Activity?.Invoke();
     }
 
     private void ShowLimitedHint()
     {
-        if (_closingForGood)
+        if (_closingForGood || _online)
             return;
         LimitedBar.Message = "Some plans, such as messaging only on a flight, let a few apps through but not web pages, "
             + "so CapPo can't tell them from a sign-in page. If you're done here, close this window: CapPo won't open it "
@@ -268,10 +282,6 @@ public sealed partial class PortalWindow : Window
             + $"{area.Width}×{area.Height}; foreground {(foreground == hwnd ? "this window" : $"{process} \"{new string(title, 0, length)}\"")}";
     }
 
-    /// <summary>Whether CapPo closed it (signed in), rather than the user.</summary>
-    public bool ClosedByCapPo => _closingForGood;
-
-    /// <summary>Shows what the latest check found.</summary>
     /// <summary>Shows what the latest check of this window's network found.</summary>
     internal void Update(DetectionResult result)
     {
@@ -282,6 +292,8 @@ public sealed partial class PortalWindow : Window
         // A real drop. One check timing out isn't (see NetworkWentAway): reloading then could wipe a half-typed sign-in.
         if (result.State == NetworkState.NoNetwork)
             LostNetwork = true;
+        if (result.State == NetworkState.Portal)
+            NotOnline();
         var vpn = result.Network?.Via is { IsVpn: true } via ? via.Name : null;
         StatusText.Text = result.State switch
         {
@@ -316,29 +328,162 @@ public sealed partial class PortalWindow : Window
         LostNetwork = false;
         _dnsNote = null;
         LimitedBar.IsOpen = false;
+        NotOnline();
+        if (another)
+            _keptOpen = false;
         Update(result);
         Navigate(result.SignInUrl ?? ConnectivityProbe.ProbeUrl);
         OnActivity();
     }
 
-    /// <summary>Says "You're online", then closes.</summary>
-    internal void ShowConnectedAndClose() => CloseWithMessage("You're online", "signed in", success: true);
+    /// <summary>
+    /// Online on this window's network: the sign-in worked. Says so over the page, which stays in sight, while CapPo
+    /// checks whether Windows' DNS gets through; then <see cref="ShowOnline"/> or <see cref="ShowDnsBlocked"/>.
+    /// </summary>
+    internal void ShowCheckingDns()
+    {
+        if (_closingForGood || _online)
+            return;
+        _online = true;
+        _checkingDns = true;
+        _limitedHint.Stop();
+        LimitedBar.IsOpen = false;
+        SetOnlineBar(InfoBarSeverity.Success, "You're online", "Checking whether your DNS gets through…", "Close window");
+    }
+
+    /// <summary>
+    /// Windows' DNS gets through: closes <paramref name="closeAfterSeconds"/> later unless kept open (the button, or a
+    /// click or key in the page). With 0 (Settings: keep it open), it offers to close instead.
+    /// </summary>
+    internal void ShowOnline(int closeAfterSeconds)
+    {
+        if (_closingForGood || !_checkingDns)
+            return;
+        _checkingDns = false;
+        if (closeAfterSeconds > 0 && !_keptOpen)
+        {
+            _secondsLeft = closeAfterSeconds;
+            SetOnlineBar(InfoBarSeverity.Success, "You're online", CountdownMessage(), "Keep open");
+            _countdown.Start();
+            _ = WatchPageForKeepOpenAsync();
+            Log.Info($"Sign-in window: online; closing in {closeAfterSeconds} s unless kept open");
+        }
+        else
+        {
+            ShowKeptOpen();
+            Log.Info(_keptOpen ? "Sign-in window: online again; still kept open" : "Sign-in window: online; left open (Settings)");
+        }
+    }
+
+    /// <summary>
+    /// Signed in, but Windows is set to encrypted DNS only and it gets no answers here (the network blocks it, most
+    /// likely): apps can't look names up, though CapPo's check passed. Stays open and says what the user can do.
+    /// </summary>
+    internal void ShowDnsBlocked()
+    {
+        if (_closingForGood || !_checkingDns)
+            return;
+        _checkingDns = false;
+        SetOnlineBar(InfoBarSeverity.Warning, "Signed in, but your encrypted DNS can't get through",
+            "Windows gets no answers from your encrypted DNS on this network, so apps can't look up names. To use this "
+            + "network, allow unencrypted DNS for it in Windows' network settings, or turn on a VPN.", "Close window");
+        NetworkSettingsLink.Visibility = Visibility.Visible;
+    }
+
+    private void SetOnlineBar(InfoBarSeverity severity, string title, string message, string button)
+    {
+        OnlineBar.Severity = severity;
+        OnlineBar.Title = title;
+        OnlineBar.Message = message;
+        OnlineButton.Content = button;
+        NetworkSettingsLink.Visibility = Visibility.Collapsed;
+        OnlineBar.IsOpen = true;
+    }
+
+    private async void OnNetworkSettings(object sender, RoutedEventArgs e) =>
+        await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:network"));
+
+    private string CountdownMessage() => $"This window closes in {_secondsLeft} s.";
+
+    private void OnCountdownTick()
+    {
+        if (--_secondsLeft > 0)
+        {
+            OnlineBar.Message = CountdownMessage();
+            return;
+        }
+        _countdown.Stop();
+        _closingForGood = true;
+        _closeReason = "signed in";
+        Close();
+    }
+
+    private void KeepOpen(string how)
+    {
+        if (!_countdown.IsRunning)
+            return;
+        _countdown.Stop();
+        _keptOpen = true;
+        ShowKeptOpen();
+        Log.Info($"Sign-in window: kept open after sign-in ({how})");
+    }
+
+    private void ShowKeptOpen() => SetOnlineBar(InfoBarSeverity.Success, "You're online",
+        "This window uses the network's DNS. For anything else, use your browser.", "Close window");
+
+    private void OnOnlineButton(object sender, RoutedEventArgs e)
+    {
+        if (_countdown.IsRunning)
+            KeepOpen("Keep open");
+        else
+            Close();
+    }
+
+    private const string KeepOpenMessage = "cappo:keep-open";
+
+    // A click or a key in the page while the countdown runs: the user is doing something there (the portal's page after
+    // sign-in), so it stays. Only the countdown listens; a page can do no more with this than keep the window open.
+    private async Task WatchPageForKeepOpenAsync()
+    {
+        if (Web.CoreWebView2 is not { } core)
+            return;
+        try
+        {
+            await core.ExecuteScriptAsync(
+                "(() => { const keep = () => window.chrome?.webview?.postMessage('" + KeepOpenMessage + "'); "
+                + "addEventListener('pointerdown', keep, { capture: true, once: true }); "
+                + "addEventListener('keydown', keep, { capture: true, once: true }); })();");
+        }
+        catch (Exception ex)
+        {
+            // The page may be gone mid-navigation; the button still works.
+            Log.Info($"Sign-in window: couldn't watch the page for clicks: {ex.Message}");
+        }
+    }
+
+    // Not online after all (the sign-in page is back): the countdown and the note go, and it waits for the sign-in again.
+    private void NotOnline()
+    {
+        if (!_online)
+            return;
+        _online = false;
+        _checkingDns = false;
+        _countdown.Stop();
+        OnlineBar.IsOpen = false;
+        _limitedHint.Start();
+        Log.Info("Sign-in window: the sign-in page is back");
+    }
 
     /// <summary>Says why it's going (another network, Wi-Fi turned off), then closes.</summary>
-    internal void CloseFor(string message, string reason) => CloseWithMessage(message, reason, success: false);
-
-    private async void CloseWithMessage(string message, string reason, bool success)
+    internal async void CloseFor(string message, string reason)
     {
         if (_closingForGood)
             return;
         _closingForGood = true;
         _closeReason = reason;
+        _countdown.Stop();
         LimitedBar.IsOpen = false;
-        if (!success)
-        {
-            ConnectedIcon.Glyph = "";
-            ConnectedIcon.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        }
+        OnlineBar.IsOpen = false;
         ConnectedTitle.Text = message;
         ConnectedPanel.Visibility = Visibility.Visible;
         StatusText.Text = message + ".";
@@ -379,6 +524,21 @@ public sealed partial class PortalWindow : Window
         {
             e.Handled = true;
             core.Navigate(e.Uri);
+        };
+        core.WebMessageReceived += (_, e) =>
+        {
+            string? message;
+            try
+            {
+                message = e.TryGetWebMessageAsString();
+            }
+            catch (ArgumentException)
+            {
+                // Not a string: not ours.
+                return;
+            }
+            if (message == KeepOpenMessage)
+                KeepOpen("clicked in the page");
         };
         core.SourceChanged += (_, _) => ShowAddress(core.Source);
         core.HistoryChanged += (_, _) =>
