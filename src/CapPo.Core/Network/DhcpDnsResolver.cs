@@ -90,17 +90,36 @@ public sealed class DhcpDnsResolver : IHostResolver
         server.Port == NameServer.DefaultPort ? server.Address.ToString() : server.ToString();
 
     /// <returns>Addresses, IPv4 first; or none and why, prefixed with the server.</returns>
+    /// <remarks>
+    /// A and AAAA are asked at once, but IPv4 addresses don't wait for the AAAA answer: some portal routers answer A
+    /// themselves and pass AAAA on to DNS that's blocked until sign-in, so it never comes. The proxy tries IPv4 first
+    /// anyway; IPv6 addresses are added only if they're already in.
+    /// </remarks>
     private static async Task<(IReadOnlyList<IPAddress> Addresses, string? Failure)> AskAsync(
         LookupClient client, IPEndPoint server, string host, CancellationToken cancellationToken)
+    {
+        var v4 = QueryAsync(client, server, host, QueryType.A, cancellationToken);
+        var v6 = QueryAsync(client, server, host, QueryType.AAAA, cancellationToken);
+
+        var (v4Addresses, v4Failure) = await v4.ConfigureAwait(false);
+        if (v4Addresses.Count > 0)
+        {
+            var v6Addresses = v6.IsCompletedSuccessfully ? v6.Result.Addresses : [];
+            return ([.. v4Addresses, .. v6Addresses], null);
+        }
+        var (v6Only, v6Failure) = await v6.ConfigureAwait(false);
+        return v6Only.Count > 0 ? (v6Only, null) : ([], v4Failure ?? v6Failure);
+    }
+
+    /// <returns>One record type's addresses; or none and why. Never throws: a failure is an answer here.</returns>
+    private static async Task<(IReadOnlyList<IPAddress> Addresses, string? Failure)> QueryAsync(
+        LookupClient client, IPEndPoint server, string host, QueryType type, CancellationToken cancellationToken)
     {
         NameServer[] only = [new NameServer(server)];
         try
         {
-            var answers = await Task.WhenAll(
-                client.QueryServerAsync(only, host, QueryType.A, QueryClass.IN, cancellationToken),
-                client.QueryServerAsync(only, host, QueryType.AAAA, QueryClass.IN, cancellationToken)).ConfigureAwait(false);
-
-            var addresses = answers.SelectMany(static r => r.Answers)
+            var response = await client.QueryServerAsync(only, host, type, QueryClass.IN, cancellationToken).ConfigureAwait(false);
+            var addresses = response.Answers
                 .Select(static r => r switch
                 {
                     ARecord ar => ar.Address,
@@ -109,11 +128,10 @@ public sealed class DhcpDnsResolver : IHostResolver
                 })
                 .OfType<IPAddress>()
                 .Distinct()
-                .OrderBy(static ip => ip.AddressFamily == AddressFamily.InterNetworkV6 ? 1 : 0)
                 .ToList();
             return addresses.Count > 0
                 ? (addresses, null)
-                : ([], $"{Name(server)} said {answers.FirstOrDefault(static r => r.HasError)?.ErrorMessage ?? "no addresses"}");
+                : ([], $"{Name(server)} said {(response.HasError ? response.ErrorMessage : "no addresses")}");
         }
         catch (OperationCanceledException)
         {

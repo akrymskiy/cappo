@@ -45,6 +45,19 @@ public sealed class ResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task AServerThatNeverAnswersIPv6StillGivesItsIPv4AnswerAtOnce()
+    {
+        // Some portal routers answer A themselves and pass AAAA on to DNS that's blocked until sign-in.
+        var resolver = Resolver(Server(FakeDns.AnswersIPv4Only));
+
+        var clock = Stopwatch.StartNew();
+        var addresses = await resolver.ResolveAsync("portal.example", TestContext.Current.CancellationToken);
+
+        Assert.Equal([Answer], addresses);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"Took {clock.Elapsed}");
+    }
+
+    [Fact]
     public async Task WhenNoServerResolvesTheErrorSaysWhatEachOneDid()
     {
         var noSuchName = Server(FakeDns.NoSuchName);
@@ -89,6 +102,8 @@ internal enum FakeDns
     NoSuchName,
     /// <summary>Reads queries and never replies.</summary>
     Silent,
+    /// <summary>An A record for A queries; never replies to the others (AAAA).</summary>
+    AnswersIPv4Only,
 }
 
 /// <summary>Just enough of a DNS server over UDP for the resolver tests.</summary>
@@ -111,6 +126,8 @@ internal sealed class FakeDnsServer : IDisposable
             while (!_stop.IsCancellationRequested)
             {
                 var query = await _udp.ReceiveAsync(_stop.Token);
+                if (behaviour == FakeDns.AnswersIPv4Only && QueryType(query.Buffer) != 1)
+                    continue;
                 if (behaviour != FakeDns.Silent)
                     await _udp.SendAsync(Reply(query.Buffer, behaviour, answer), query.RemoteEndPoint, _stop.Token);
             }
@@ -120,15 +137,21 @@ internal sealed class FakeDnsServer : IDisposable
         }
     }
 
-    private static byte[] Reply(byte[] query, FakeDns behaviour, IPAddress answer)
+    // The end of the question: labels up to a zero byte, then type and class.
+    private static int QuestionEnd(byte[] query)
     {
-        // The question: labels up to a zero byte, then type and class.
         var end = 12;
         while (query[end] != 0)
             end += query[end] + 1;
-        end += 5;
-        var type = BinaryPrimitives.ReadUInt16BigEndian(query.AsSpan(end - 4));
-        var withAnswer = behaviour == FakeDns.Answers && type == 1;
+        return end + 5;
+    }
+
+    private static int QueryType(byte[] query) => BinaryPrimitives.ReadUInt16BigEndian(query.AsSpan(QuestionEnd(query) - 4));
+
+    private static byte[] Reply(byte[] query, FakeDns behaviour, IPAddress answer)
+    {
+        var end = QuestionEnd(query);
+        var withAnswer = behaviour is FakeDns.Answers or FakeDns.AnswersIPv4Only && QueryType(query) == 1;
 
         var reply = new List<byte>(query.AsSpan(0, end).ToArray());
         var rcode = behaviour == FakeDns.NoSuchName ? 3 : 0;
