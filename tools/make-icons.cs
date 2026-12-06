@@ -3,8 +3,9 @@
 #:property OutputType=Exe
 #:property PublishAot=false
 
-// Renders CapPo's app icon and MSIX logo assets from vector shapes (the same tool as Firmly's).
-//   dotnet run tools/make-icons.cs            -> writes src/CapPo.App/Assets
+// Renders CapPo's app icon and MSIX logo assets from vector shapes (the same tool as Firmly's), and the icons of the
+// browser extension, CapPo Associate.
+//   dotnet run tools/make-icons.cs            -> writes src/CapPo.App/Assets, extension/icons and extension/listing
 //   dotnet run tools/make-icons.cs -- <dir>   -> writes a preview sheet and assets to <dir> instead
 //
 // The icon is a capo's fedora, cocked, over the bottom of Windows' Wi-Fi glyph: its dot and inner arc. It's the tray
@@ -46,6 +47,16 @@ static void Run(string outDir, bool preview)
     // The lock screen shows its badge logo in white.
     WritePng(Path.Combine(outDir, "LockScreenLogo.scale-200.png"), 48, 48, 48, Style.White);
     WritePng(Path.Combine(outDir, "StoreLogo.png"), 50, 50, 50, Style.Outlined);
+
+    // The extension: outlined, since toolbars and store pages come light or dark. The 128 px icon keeps the stores'
+    // margin (96 px of art); the 300 px logo is the Edge Add-ons listing's, and stays out of the extension's zip.
+    var extension = preview ? Path.Combine(outDir, "extension") : Path.GetFullPath("extension");
+    Directory.CreateDirectory(Path.Combine(extension, "icons"));
+    Directory.CreateDirectory(Path.Combine(extension, "listing"));
+    foreach (var size in new[] { 16, 32, 48 })
+        WritePng(Path.Combine(extension, "icons", $"icon{size}.png"), size, size, size, Style.Outlined);
+    WritePng(Path.Combine(extension, "icons", "icon128.png"), 128, 128, 96, Style.Outlined);
+    WritePng(Path.Combine(extension, "listing", "logo300.png"), 300, 300, 240, Style.Outlined);
 
     if (preview)
         WritePreview(Path.Combine(outDir, "preview.png"));

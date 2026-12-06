@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # CapPo: file-system publish profiles contain no secrets and are required for Release publishing
 !src/CapPo.App/Properties/PublishProfiles/*.pubxml
+
+# Edge writes its index of the extension's rules here when it loads the folder unpacked
+extension/_metadata/
