@@ -1,7 +1,6 @@
 {
   "manifest_version": 3,
   "name": "CapPo Associate",
-  "short_name": "CapPo Associate",
   "version": "0.1.0",
   "description": "That tab Windows opens at captive portals? Fuggedaboutit. Closes it for CapPo users; CapPo handles the sign-in.",
   "permissions": ["declarativeNetRequestWithHostAccess"],
