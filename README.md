@@ -21,7 +21,7 @@ Only if you want encrypted DNS on **every** network, including ones you haven't 
 
 So CapPo is for people who want encrypted DNS everywhere, with no exceptions. Apps that take over DNS themselves (VPNs, DNS filtering apps) have their own ways around portals; CapPo is for Windows' built-in encrypted DNS.
 
-When CapPo opens the sign-in window, Windows may open your browser at the portal too. Whether that page loads depends on whether the network lets encrypted DNS through before you sign in; either way, close it. CapPo's window stays on top until you click it.
+When CapPo opens the sign-in window, Windows may open your default browser at the portal too. Whether that page loads depends on whether the network lets encrypted DNS through before you sign in; either way, you don't need it. If your browser is Edge, the [CapPo Associate](https://microsoftedge.microsoft.com/addons/detail/jlgoglalkioimicnigpmbaidbokemfib) extension tries to close it for you (add it to the Edge profile that opens links from other apps). CapPo's window stays on top until you click it.
 
 ## How it works
 
@@ -78,6 +78,7 @@ There's a simulated captive portal for trying CapPo without a hotel: in a Debug 
 | `src/CapPo.Core` | Finding the network and its DHCP DNS, the proxy, the probe, and the monitor that ties them together |
 | `src/CapPo.App` | The WinUI 3 app: tray icon, sign-in window (WebView2), Settings and About, both run modes |
 | `src/CapPo.Poc` | Console proof of concept |
+| `extension` | CapPo Associate, the Edge extension that closes the browser Windows opens at portals |
 | `tests/CapPo.Core.Tests` | Tests, including the full sign-in cycle against the simulated portal |
 
 ## Privacy
