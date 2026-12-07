@@ -51,7 +51,7 @@ public sealed partial class SettingsPage : Page
             _ => "",
         };
         SignInButton.Visibility = last?.State == NetworkState.Portal && Controller.License.IsUsable ? Visibility.Visible : Visibility.Collapsed;
-        RefreshWebView();
+        RefreshFromWindows();
 
         var license = Controller.License;
         LicenseBar.IsOpen = AppInfo.IsStoreBuild && (license.IsTrial || !license.IsUsable);
@@ -83,11 +83,24 @@ public sealed partial class SettingsPage : Page
         LaunchAtLoginSwitch.IsEnabled = !onDemand;
     }
 
-    /// <summary>Shows or hides the WebView2 warning; the main window calls it again when it comes back to the front.</summary>
-    internal void RefreshWebView() => WebViewBar.IsOpen = !WebViewEnvironment.IsInstalled;
+    /// <summary>
+    /// Shows or hides what depends on the PC rather than on CapPo (the WebView2 warning, the default-browser note); the
+    /// main window calls it again when it comes back to the front.
+    /// </summary>
+    internal void RefreshFromWindows()
+    {
+        WebViewBar.IsOpen = !WebViewEnvironment.IsInstalled;
+        var browser = DefaultBrowser.Name();
+        DefaultBrowserText.Text = browser is null ? ""
+            : DefaultBrowser.IsEdge() == false ? $"Your current default browser is {browser}, so the extension won't help."
+            : $"Your current default browser is {browser}.";
+        DefaultBrowserText.Visibility = browser is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private async void OnGetWebView(object sender, RoutedEventArgs e) =>
         await Windows.System.Launcher.LaunchUriAsync(new Uri(WebViewEnvironment.DownloadUrl));
+
+    private async void OnGetAssociate(object sender, RoutedEventArgs e) => await DefaultBrowser.OpenAssociatePageAsync();
 
     private async Task RefreshLaunchAtLoginAsync()
     {

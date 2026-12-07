@@ -143,6 +143,33 @@
                     AutomationProperties.Name="Offer to save passwords"
                     Toggled="OnSavePasswordsToggled" />
             </Grid>
+
+            <!-- Windows opens the default browser at portals; the Edge extension closes what it opened. -->
+            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Browser" />
+            <Grid Style="{StaticResource CardStyle}" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="When Windows opens your browser" />
+                    <TextBlock
+                        x:Name="AssociateDescription"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Text="At a sign-in page, Windows may also open your default browser. If it's Edge, the CapPo Associate extension helps keep things clean by trying to close what Windows opened. Add it to the Edge profile that opens links from other apps." />
+                    <TextBlock
+                        x:Name="DefaultBrowserText"
+                        Margin="0,4,0,0"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Visibility="Collapsed" />
+                </StackPanel>
+                <Button
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    AutomationProperties.HelpText="{Binding Text, ElementName=AssociateDescription}"
+                    Click="OnGetAssociate"
+                    Content="Get CapPo Associate" />
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </Page>

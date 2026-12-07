@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
         Activated += (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated && RootFrame.Content is SettingsPage settings)
-                settings.RefreshWebView();
+                settings.RefreshFromWindows();
         };
     }
 
